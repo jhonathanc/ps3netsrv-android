@@ -106,9 +106,7 @@ public class FileCustom implements IFile {
           if (isInPS3ISOFolder && fileSize >= sec0Sec1Length) {
             sec0sec1 = new byte[sec0Sec1Length];
             randomAccessFile.seek(0);
-            if (randomAccessFile.read(sec0sec1) != sec0Sec1Length) {
-              sec0sec1 = null;
-            }
+            randomAccessFile.readFully(sec0sec1);
           }
 
           // First try to get Redump key from external .dkey file
@@ -124,7 +122,7 @@ public class FileCustom implements IFile {
           }
 
           // Parse region info from sec0sec1 if we have encryption
-          if (encryptionKey != null && sec0sec1 != null) {
+          if (encryptionKey != null) {
             regionInfos = BinaryUtils.getRegionInfos(sec0sec1);
           }
         }

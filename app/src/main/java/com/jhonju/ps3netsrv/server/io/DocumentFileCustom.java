@@ -134,8 +134,11 @@ public class DocumentFileCustom implements IFile {
           if (isInPS3ISOFolder && length() >= sec0Sec1Length) {
             sec0sec1 = new byte[sec0Sec1Length];
             fileChannel.position(0);
-            if (fileChannel.read(ByteBuffer.wrap(sec0sec1)) != sec0Sec1Length) {
-              sec0sec1 = null;
+            ByteBuffer header = ByteBuffer.wrap(sec0sec1);
+            while (header.hasRemaining()) {
+              if (fileChannel.read(header) <= 0) {
+                throw new IOException("Incomplete PS3 ISO header");
+              }
             }
           }
 
@@ -152,7 +155,7 @@ public class DocumentFileCustom implements IFile {
           }
 
           // Parse region info from sec0sec1 if we have encryption
-          if (encryptionKey != null && sec0sec1 != null) {
+          if (encryptionKey != null) {
             regions = BinaryUtils.getRegionInfos(sec0sec1);
           }
         }

@@ -113,14 +113,26 @@ public class BinaryUtils {
     return ByteBuffer.wrap(value).order(ByteOrder.BIG_ENDIAN).getInt();
   }
 
-  public static PS3RegionInfo[] getRegionInfos(byte[] sec0sec1) {
-    int regionCount = BinaryUtils.BytesBEToInt(Arrays.copyOf(sec0sec1, 4)) * 2 - 1;
+  public static PS3RegionInfo[] getRegionInfos(byte[] sec0sec1) throws IOException {
+    if (sec0sec1 == null || sec0sec1.length < 16) {
+      throw new IOException("Missing PS3 ISO region table");
+    }
+    ByteBuffer header = ByteBuffer.wrap(sec0sec1).order(ByteOrder.BIG_ENDIAN);
+    long count = 2L * header.getInt(0) - 1;
+    if (count < 1 || count > (sec0sec1.length - 12) / INT_CAPACITY) {
+      throw new IOException("Invalid PS3 ISO region count");
+    }
+    int regionCount = (int) count;
     PS3RegionInfo[] regionInfos = new PS3RegionInfo[regionCount];
+    long firstSector = 0;
     for (int i = 0; i < regionCount; ++i) {
       int offset = 12 + (i * INT_CAPACITY);
-      long lastAddr = (BinaryUtils.BytesBEToInt(Arrays.copyOfRange(sec0sec1, offset, offset + INT_CAPACITY))
-          - (i % 2 == 1 ? 1L : 0L)) * SECTOR_SIZE + SECTOR_SIZE - 1L;
-      regionInfos[i] = new PS3RegionInfo(i % 2 == 1, i == 0 ? 0L : regionInfos[i - 1].getLastAddress() + 1L, lastAddr);
+      boolean encrypted = (i & 1) != 0;
+      long lastSector = (header.getInt(offset) & 0xffffffffL) - (encrypted ? 1 : 0);
+      if (lastSector < firstSector) throw new IOException("Unordered PS3 ISO regions");
+      regionInfos[i] = new PS3RegionInfo(encrypted, firstSector * SECTOR_SIZE,
+          (lastSector + 1) * SECTOR_SIZE - 1);
+      firstSector = lastSector + 1;
     }
     return regionInfos;
   }

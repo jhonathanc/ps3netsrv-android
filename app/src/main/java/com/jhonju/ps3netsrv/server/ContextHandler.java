@@ -191,8 +191,10 @@ public class ContextHandler extends Thread {
         command = new MakeDirCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
         break;
       case NETISO_CMD_RMDIR:
+        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), true);
+        break;
       case NETISO_CMD_DELETE_FILE:
-        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
+        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), false);
         break;
       case NETISO_CMD_GET_DIR_SIZE:
         command = new GetDirSizeCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));

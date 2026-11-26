@@ -160,6 +160,8 @@ public class PS3NetService extends Service {
       wakeLock.setReferenceCounted(false);
       wakeLock.acquire();
     }
+    // Android 14 replaces the high-performance lock with a screen-on-only mode.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     if (wifiLock == null && wm != null) {
       wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TAG + ":WifiLock");

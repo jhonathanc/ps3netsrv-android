@@ -36,6 +36,13 @@ back to the system battery optimization settings if the direct request is absent
 Notification permission is requested on Android 13+ when starting the server;
 denying it does not block server startup.
 
+Through Android 13, the service also holds a high-performance Wi-Fi lock.
+Android 14 and newer provide a low-latency lock that is effective only when the
+screen is on and the app is in the foreground. Screen-off playback on those
+versions relies on the foreground service, CPU lock and the system battery
+exemption. Wi-Fi availability is still governed by the device.
+See [Android Wi-Fi lock behavior](https://developer.android.com/reference/android/net/wifi/WifiManager#WIFI_MODE_FULL_HIGH_PERF).
+
 Keeping the server active uses more battery. Manufacturer-specific battery
 restrictions may also require allowing unrestricted background operation in the
 device's app settings. Android or the user can still terminate the process.

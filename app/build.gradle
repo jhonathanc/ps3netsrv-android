@@ -60,19 +60,32 @@ dependencies {
 
 }
 
-task generateGitProperties {
+def gitAssets = layout.buildDirectory.dir('generated/git-assets')
+android.sourceSets.main.assets.srcDir(gitAssets)
+
+def generateGitProperties = tasks.register('generateGitProperties') {
+    def properties = gitAssets.map { it.file('git.properties') }
+    outputs.file(properties)
+    // HEAD can move between builds without changing any of the source files.
+    outputs.upToDateWhen { false }
     doLast {
-        println("Executando script para gerar git.properties...")
-        if (System.getProperty("os.name").toLowerCase().contains("windows")) {
+        def commit = new ByteArrayOutputStream()
+        try {
             exec {
-                commandLine 'cmd', '/c', 'generateGitProperties.bat'
+                workingDir rootDir
+                commandLine 'git', 'rev-parse', '--verify', 'HEAD'
+                standardOutput = commit
+                errorOutput = new ByteArrayOutputStream()
+                ignoreExitValue = true
             }
-        } else {
-            exec {
-                commandLine './generateGitProperties.sh'
-            }
+        } catch (GradleException ignored) {
+            // Source archives can build without a checkout or a Git installation.
         }
+        def value = commit.toString('UTF-8').trim()
+        def output = properties.get().asFile
+        output.parentFile.mkdirs()
+        output.setText("git.commit.id=${value ?: 'Unknown'}\n", 'UTF-8')
     }
 }
 
-preBuild.dependsOn generateGitProperties
+tasks.named('preBuild').configure { dependsOn(generateGitProperties) }

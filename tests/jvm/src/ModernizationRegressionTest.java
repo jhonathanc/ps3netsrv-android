@@ -134,6 +134,24 @@ public class ModernizationRegressionTest extends TestSupport {
       }
       check(android.os.ParcelFileDescriptor.openCount == 0, "directory size releases SAF descriptors");
     }
+    Path split = directory(first, "split");
+    Files.write(split.resolve("game.iso.0"), new byte[6]);
+    Files.write(split.resolve("game.iso.1"), new byte[4]);
+    for (boolean saf : new boolean[]{false, true}) {
+      String root = (saf ? "content:" : "") + first;
+      MemorySocket splitSize = new MemorySocket("/split");
+      try (Context ctx = context(splitSize, root)) {
+        new GetDirSizeCommand(ctx, (short) 6).executeTask();
+        check(ByteBuffer.wrap(splitSize.output.toByteArray()).getLong() == 10,
+            "directory size counts each ISO part once, SAF=" + saf);
+      }
+      MemorySocket missingSize = new MemorySocket("/absent");
+      try (Context ctx = context(missingSize, root)) {
+        new GetDirSizeCommand(ctx, (short) 7).executeTask();
+        check(ByteBuffer.wrap(missingSize.output.toByteArray()).getLong() == -1,
+            "missing directory returns the error sentinel, SAF=" + saf);
+      }
+    }
     Files.write(first.resolve("shared.bin"), new byte[5]);
     Files.write(second.resolve("shared.bin"), new byte[3]);
     MemorySocket sizeSocket = new MemorySocket("/shared.bin");

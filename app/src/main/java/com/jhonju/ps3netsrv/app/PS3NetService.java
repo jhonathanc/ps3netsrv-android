@@ -23,6 +23,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.app.utils.LocaleHelper;
+import com.jhonju.ps3netsrv.app.utils.NetworkUtils;
 import com.jhonju.ps3netsrv.server.PS3NetSrvTask;
 import com.jhonju.ps3netsrv.server.enums.EListType;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -204,7 +205,8 @@ public class PS3NetService extends Service {
         : idListType == R.id.rbAllowed ? EListType.LIST_TYPE_ALLOWED : EListType.LIST_TYPE_BLOCKED;
     PS3NetSrvTask next = new PS3NetSrvTask(configuration.port, configuration.folders,
         SettingsService.getMaxConnections(), SettingsService.getIps(), listType, exceptionHandler,
-        getContentResolver(), getApplicationContext());
+        getContentResolver(), getApplicationContext(), address -> address.isLoopbackAddress()
+            || NetworkUtils.getLocalAddresses(this).contains(address));
     task = next;
     next.setOnStarted(() -> mainHandler.post(() -> {
       if (task == next && state.getValue().status == ServerState.Status.STARTING) {

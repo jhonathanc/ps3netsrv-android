@@ -141,6 +141,36 @@ public class StateRegressionTest {
         EListType.LIST_TYPE_NONE, errors, new android.content.ContentResolver(), new android.content.Context());
   }
 
+  static void localAddressAdmission() throws Exception {
+    Field serverField = PS3NetSrvTask.class.getDeclaredField("serverSocket");
+    serverField.setAccessible(true);
+    java.util.concurrent.atomic.AtomicReference<InetAddress> checked =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    PS3NetSrvTask task = new PS3NetSrvTask(0, Collections.emptyList(), 0, Collections.emptySet(),
+        EListType.LIST_TYPE_NONE, (thread, error) -> {}, new android.content.ContentResolver(),
+        new android.content.Context(), address -> {
+          checked.set(address);
+          return false;
+        });
+    CountDownLatch listening = new CountDownLatch(1);
+    task.setOnStarted(listening::countDown);
+    Thread server = new Thread(task);
+    server.start();
+    try {
+      if (!listening.await(3, TimeUnit.SECONDS)) throw new AssertionError("listener did not start");
+      int port = ((ServerSocket) serverField.get(task)).getLocalPort();
+      try (Socket client = new Socket("127.0.0.1", port)) {
+        client.setSoTimeout(3000);
+        expect("unavailable local interface is rejected", client.getInputStream().read(), -1);
+        expect("incoming socket's local address is checked", checked.get().getHostAddress(), "127.0.0.1");
+        expect("rejected interface does not reserve a client slot", ContextHandler.getSimultaneousConnections(), 0);
+      }
+    } finally {
+      task.shutdown();
+      server.join(3000);
+    }
+  }
+
   static void serverLifecycle() throws Exception {
     java.util.concurrent.atomic.AtomicInteger started = new java.util.concurrent.atomic.AtomicInteger();
     java.util.concurrent.atomic.AtomicInteger errors = new java.util.concurrent.atomic.AtomicInteger();
@@ -204,6 +234,6 @@ public class StateRegressionTest {
 
   public static void main(String[]args) throws Exception {
     migration();filtering();ipv4Preferences();filterModeMigration();readOnlyDefaults();
-    race();admissionControls();serverLifecycle();
+    race();admissionControls();localAddressAdmission();serverLifecycle();
   }
 }

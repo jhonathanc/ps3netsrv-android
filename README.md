@@ -37,6 +37,7 @@ This is an Android implementation of the `ps3netsrv` server, allowing you to str
     - **Port:** Change the listening port if needed.
     - **IP Filtering:** Set up a whitelist/blacklist if you want to secure access.
     - **Max Connections:** Limit how many devices can connect simultaneously.
+    - **Read-only:** New configurations share files read-only. Enable writes only on a network you trust.
 4.  **Start Server:**
     - Return to the main screen.
     - Tap **Start Server** (Iniciar servidor).

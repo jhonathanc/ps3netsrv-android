@@ -5,12 +5,14 @@ import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.List;
 import java.util.Set;
 import java.util.Collections;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * PS3NetSrvTask handles the main server loop for the ps3netsrv protocol.
@@ -36,6 +38,7 @@ public class PS3NetSrvTask implements Runnable {
   private Runnable onStarted;
   private final Set<ContextHandler> clients = Collections.newSetFromMap(new ConcurrentHashMap<>());
   private final android.content.Context androidContext;
+  private final Predicate<InetAddress> localAddressAllowed;
 
   /**
    * Checks if the server is currently running.
@@ -65,6 +68,14 @@ public class PS3NetSrvTask implements Runnable {
   public PS3NetSrvTask(int port, List<String> folderPaths, int maxConnections, Set<String> filterAddresses,
       EListType listType, Thread.UncaughtExceptionHandler exceptionHandler,
       android.content.ContentResolver contentResolver, android.content.Context androidContext) {
+    this(port, folderPaths, maxConnections, filterAddresses, listType, exceptionHandler, contentResolver,
+        androidContext, address -> true);
+  }
+
+  public PS3NetSrvTask(int port, List<String> folderPaths, int maxConnections, Set<String> filterAddresses,
+      EListType listType, Thread.UncaughtExceptionHandler exceptionHandler,
+      android.content.ContentResolver contentResolver, android.content.Context androidContext,
+      Predicate<InetAddress> localAddressAllowed) {
     this.port = port;
     this.contentResolver = contentResolver;
     this.folderPaths = folderPaths;
@@ -73,6 +84,7 @@ public class PS3NetSrvTask implements Runnable {
     this.listType = listType;
     this.exceptionHandler = exceptionHandler;
     this.androidContext = androidContext;
+    this.localAddressAllowed = localAddressAllowed;
   }
 
   private void closeSocket(Socket clientSocket) {
@@ -114,6 +126,11 @@ public class PS3NetSrvTask implements Runnable {
         try {
           Socket clientSocket = listener.accept();
           String hostAddress = clientSocket.getInetAddress().getHostAddress();
+
+          if (!localAddressAllowed.test(clientSocket.getLocalAddress())) {
+            closeSocket(clientSocket);
+            continue;
+          }
 
           if (!allowIncomingConnection(hostAddress)) {
             FileLogger.logWarning("Incoming connection blocked from IP: " + hostAddress +

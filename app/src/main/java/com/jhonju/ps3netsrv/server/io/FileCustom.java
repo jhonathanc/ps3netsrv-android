@@ -285,23 +285,16 @@ public class FileCustom implements IFile {
       return readMultipart(buffer, offset, length, position);
     }
 
-    randomAccessFile.seek(position);
-    int bytesRead = randomAccessFile.read(buffer, offset, length);
-
     if (encryptionType == EEncryptionType.NONE) {
-      return bytesRead;
+      return readRaw(buffer, offset, length, position);
     }
+    return BinaryUtils.readEncryptedIso(this::readRaw, randomAccessFile.length(), decryptionKey,
+        iv, regionInfos, buffer, offset, length, position);
+  }
 
-    for (PS3RegionInfo regionInfo : regionInfos) {
-      if ((position >= regionInfo.getFirstAddress()) && (position <= regionInfo.getLastAddress())) {
-        if (!regionInfo.isEncrypted()) {
-          return bytesRead;
-        }
-        BinaryUtils.decryptData(decryptionKey, iv, buffer, offset, bytesRead / SECTOR_SIZE, position / SECTOR_SIZE);
-        return bytesRead;
-      }
-    }
-    return bytesRead;
+  private int readRaw(byte[] buffer, int offset, int length, long position) throws IOException {
+    randomAccessFile.seek(position);
+    return randomAccessFile.read(buffer, offset, length);
   }
 
   private int readMultipart(byte[] buffer, int offset, int length, long position) throws IOException {

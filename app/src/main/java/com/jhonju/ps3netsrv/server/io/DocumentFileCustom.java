@@ -399,20 +399,15 @@ public class DocumentFileCustom implements IFile {
     }
 
     if (fileChannel == null) throw new IOException("Not a regular document");
-    fileChannel.position(position);
-    int bytesRead = fileChannel.read(ByteBuffer.wrap(buffer, offset, length));
-    if (encryptionType != EEncryptionType.NONE) {
-      for (PS3RegionInfo regionInfo : regionInfos) {
-        if ((position >= regionInfo.getFirstAddress()) && (position <= regionInfo.getLastAddress())) {
-          if (!regionInfo.isEncrypted()) {
-            return bytesRead;
-          }
-          BinaryUtils.decryptData(decryptionKey, iv, buffer, offset, bytesRead / SECTOR_SIZE, position / SECTOR_SIZE);
-          return bytesRead;
-        }
-      }
+    if (encryptionType == EEncryptionType.NONE) {
+      return readRaw(buffer, offset, length, position);
     }
-    return bytesRead;
+    return BinaryUtils.readEncryptedIso(this::readRaw, fileChannel.size(), decryptionKey,
+        iv, regionInfos, buffer, offset, length, position);
+  }
+
+  private int readRaw(byte[] buffer, int offset, int length, long position) throws IOException {
+    return fileChannel.read(ByteBuffer.wrap(buffer, offset, length), position);
   }
 
   private int readMultipart(byte[] buffer, int offset, int length, long position) throws IOException {

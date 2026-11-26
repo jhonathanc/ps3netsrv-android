@@ -125,6 +125,63 @@ public class BinaryUtils {
     return regionInfos;
   }
 
+  @FunctionalInterface
+  public interface PositionedRead {
+    int read(byte[] buffer, int offset, int length, long position) throws IOException;
+  }
+
+  public static int readEncryptedIso(PositionedRead source, long fileSize, SecretKeySpec key,
+      byte[] iv, PS3RegionInfo[] regions, byte[] target, int offset, int length, long position)
+      throws IOException {
+    if (position < 0) throw new IOException("Negative ISO read position");
+    if (length == 0) return 0;
+    if (position >= fileSize) return -1;
+
+    int available = (int) Math.min(length, fileSize - position);
+    int remaining = available;
+    int nextRegion = 0;
+    byte[] sector = null;
+    while (remaining > 0) {
+      while (nextRegion < regions.length && position > regions[nextRegion].getLastAddress()) {
+        nextRegion++;
+      }
+      PS3RegionInfo region = nextRegion < regions.length ? regions[nextRegion] : null;
+      int count = region == null ? remaining
+          : (int) Math.min(remaining, region.getLastAddress() - position + 1L);
+      if (region == null || !region.isEncrypted()) {
+        readFully(source, target, offset, count, position);
+      } else {
+        int inSector = (int) (position % SECTOR_SIZE);
+        if (inSector != 0 || count < SECTOR_SIZE) {
+          if (sector == null) sector = new byte[SECTOR_SIZE];
+          readFully(source, sector, 0, SECTOR_SIZE, position - inSector);
+          decryptData(key, iv, sector, 0, 1, position / SECTOR_SIZE);
+          count = Math.min(count, SECTOR_SIZE - inSector);
+          System.arraycopy(sector, inSector, target, offset, count);
+        } else {
+          count -= count % SECTOR_SIZE;
+          readFully(source, target, offset, count, position);
+          decryptData(key, iv, target, offset, count / SECTOR_SIZE, position / SECTOR_SIZE);
+        }
+      }
+      remaining -= count;
+      offset += count;
+      position += count;
+    }
+    return available;
+  }
+
+  private static void readFully(PositionedRead source, byte[] target, int offset, int length,
+      long position) throws IOException {
+    while (length > 0) {
+      int count = source.read(target, offset, length, position);
+      if (count <= 0) throw new EOFException("Incomplete ISO sector data");
+      length -= count;
+      offset += count;
+      position += count;
+    }
+  }
+
   public static void decryptData(SecretKeySpec key, byte[] iv, byte[] data, int dataOffset, int sectorCount,
       long startLBA)
       throws IOException {

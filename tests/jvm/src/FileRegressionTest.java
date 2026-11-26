@@ -255,6 +255,19 @@ public class FileRegressionTest extends TestSupport {
     for(boolean saf:new boolean[]{false,true}) {
       IFile encrypted=saf?document(ps3iso.resolve("encrypted.iso")):new FileCustom(ps3iso.resolve("encrypted.iso").toFile());
       check(Arrays.equals(critical(encrypted,2048,4096),plain),"Redump decryption remains correct (SAF="+saf+")");
+      try (IFile file = saf ? document(ps3iso.resolve("encrypted.iso"))
+                           : new FileCustom(ps3iso.resolve("encrypted.iso").toFile())) {
+        byte[] slice = new byte[73];
+        check(file.read(slice, 4096 + 13) == slice.length
+                && Arrays.equals(slice, Arrays.copyOfRange(plain, 13, 13 + slice.length)),
+            "Redump decryption supports unaligned reads, SAF=" + saf);
+        byte[] decoded = disc.clone();
+        System.arraycopy(plain, 0, decoded, 4096, 2048);
+        byte[] crossing = new byte[2080];
+        check(file.read(crossing, 4080) == crossing.length
+                && Arrays.equals(crossing, Arrays.copyOfRange(decoded, 4080, 4080 + crossing.length)),
+            "Redump decryption crosses clear and encrypted regions correctly, SAF=" + saf);
+      }
     }
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     virtualDirectoryMounts(base);

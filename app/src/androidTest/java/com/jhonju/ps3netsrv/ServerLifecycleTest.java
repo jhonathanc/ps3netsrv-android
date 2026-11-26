@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -9,7 +10,6 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
-import androidx.annotation.RequiresApi;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -170,7 +170,6 @@ public class ServerLifecycleTest {
     assertRunningScreen();
   }
 
-  @RequiresApi(Build.VERSION_CODES.M)
   @SdkSuppress(minSdkVersion = 23)
   @Test
   public void exemptServerKeepsExistingAndNewConnectionsDuringDoze() throws Exception {
@@ -215,7 +214,7 @@ public class ServerLifecycleTest {
     }
   }
 
-  @RequiresApi(Build.VERSION_CODES.LOLLIPOP)
+  @TargetApi(Build.VERSION_CODES.LOLLIPOP)
   private void shell(String command) throws Exception {
     ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
         .getUiAutomation().executeShellCommand(command);

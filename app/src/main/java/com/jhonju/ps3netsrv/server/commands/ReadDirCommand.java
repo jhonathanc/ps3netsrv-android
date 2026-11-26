@@ -132,7 +132,7 @@ public class ReadDirCommand extends AbstractCommand {
   public void executeTask() throws IOException, PS3NetSrvException {
     List<ReadDirEntry> entries = new ArrayList<>();
     Set<String> addedNames = new HashSet<>();
-    Set<IFile> directories = ctx.getFile();
+    Set<IFile> directories = ctx.getDirectories();
 
     if (directories != null) {
       for (IFile file : directories) {

@@ -9,6 +9,10 @@ import java.util.*;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.commands.GetDirSizeCommand;
 import com.jhonju.ps3netsrv.server.commands.IResult;
+import com.jhonju.ps3netsrv.server.commands.OpenDirCommand;
+import com.jhonju.ps3netsrv.server.commands.OpenFileCommand;
+import com.jhonju.ps3netsrv.server.commands.ReadFileCriticalCommand;
+import com.jhonju.ps3netsrv.server.commands.StatFileCommand;
 import com.jhonju.ps3netsrv.server.io.*;
 
 public class ModernizationRegressionTest extends TestSupport {
@@ -162,11 +166,29 @@ public class ModernizationRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount==0,"metadata-backed payload closes its descriptor");
   }
 
+  static void independentReadAndDirectoryState(Path base) throws Exception {
+    Files.write(base.resolve("opened.iso"), new byte[]{42});
+    Files.write(base.resolve("info.iso"), new byte[]{7});
+    MemorySocket socket = new MemorySocket("/opened.iso/info.iso/");
+    try (Context ctx = context(socket, base.toString())) {
+      new OpenFileCommand(ctx, (short) 11).executeTask();
+      new StatFileCommand(ctx, (short) 9).executeTask();
+      new OpenDirCommand(ctx, (short) 1).executeTask();
+      socket.output.reset();
+      new ReadFileCriticalCommand(ctx, 1, 0).executeTask();
+      check(Arrays.equals(socket.output.toByteArray(), new byte[]{42}),
+          "STAT_FILE and OPEN_DIR preserve the opened file");
+      check(ctx.getDirectories().iterator().next().isDirectory(),
+          "file reads preserve the opened directory");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     Path base = Files.createTempDirectory(Paths.get(args[0]), "modernization-");
     wireFormats();
     sfoOwnership(base);
     directorySizesAndPaths(base);
     metadataBackedPayloadRead(base);
+    independentReadAndDirectoryState(base);
   }
 }

@@ -49,7 +49,7 @@ public class ReadDirEntryCommand extends AbstractCommand {
 
   @Override
   public void executeTask() throws IOException, PS3NetSrvException {
-    Set<IFile> directories = ctx.getFile();
+    Set<IFile> directories = ctx.getDirectories();
     if (directories != null) {
       for (IFile file : directories) {
         if (file == null || !file.isDirectory()) {
@@ -67,7 +67,7 @@ public class ReadDirEntryCommand extends AbstractCommand {
           }
         }
         if (fileAux == null) {
-          ctx.setFile(null);
+          ctx.setDirectories(null);
           send(new ReadDirEntryResult());
           return;
         }
@@ -77,7 +77,7 @@ public class ReadDirEntryCommand extends AbstractCommand {
         return;
       }
     }
-    ctx.setFile(null);
+    ctx.setDirectories(null);
     send(new ReadDirEntryResult());
   }
 }

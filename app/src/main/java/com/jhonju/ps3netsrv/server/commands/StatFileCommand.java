@@ -61,13 +61,11 @@ public class StatFileCommand extends FileCommand {
 
   @Override
   public void executeTask() throws IOException, PS3NetSrvException {
-    ctx.setFile(null);
     Set<IFile> files = getFile();
-    if (files != null) {
+    try {
       for (IFile file : files) {
         if (!file.exists())
-          break;
-        ctx.setFile(files);
+          continue;
         StatFileResult statResult;
         if (file.isDirectory()) {
           statResult = new StatFileResult(EMPTY_SIZE, file.lastModified() / MILLISECONDS_IN_SECOND,
@@ -97,6 +95,8 @@ public class StatFileCommand extends FileCommand {
         send(statResult);
         return;
       }
+    } finally {
+      Context.closeFiles(files);
     }
     send(new StatFileResult());
   }

@@ -36,6 +36,7 @@ public class Context implements Closeable {
 
   private final List<String> rootDirectories;
   private Set<IFile> file;
+  private Set<IFile> directories;
   private CDSectorSize cdSectorSize;
 
   /**
@@ -183,6 +184,15 @@ public class Context implements Closeable {
     return file;
   }
 
+  public void setDirectories(Set<IFile> directories) {
+    closeFiles(this.directories);
+    this.directories = directories;
+  }
+
+  public Set<IFile> getDirectories() {
+    return directories;
+  }
+
   /**
    * Checks if the server is in read-only mode.
    * 
@@ -207,6 +217,7 @@ public class Context implements Closeable {
   public void close() {
     // Close all open files
     setFile(null);
+    setDirectories(null);
 
     // Close the socket connection
     if (socket != null && !socket.isClosed()) {

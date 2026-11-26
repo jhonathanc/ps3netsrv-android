@@ -109,7 +109,7 @@ public class FileRegressionTest extends TestSupport {
     };
     MemorySocket namesSocket=new MemorySocket("");
     try(Context ctx=context(namesSocket)) {
-      ctx.setFile(Collections.singleton(syntheticDir));
+      ctx.setDirectories(Collections.singleton(syntheticDir));
       Map<String,Long> entries=listing(ctx,namesSocket);
       check(entries.size()==1&&entries.containsKey("same.iso"),"unrepresentable UTF-8 names are skipped without truncating aliases");
       fails(IOException.class,()->oversized.read(new byte[1],0),"skipped directory child is closed");
@@ -124,7 +124,7 @@ public class FileRegressionTest extends TestSupport {
     check(true,"first root wins 200 repeated lookups");
     MemorySocket socket=new MemorySocket("/");
     try(Context ctx=context(socket,first.toString(),second.toString())) {
-      ctx.setFile(new ProbeCommand(ctx,"/").resolve());Map<String,Long> entries=listing(ctx,socket);
+      ctx.setDirectories(new ProbeCommand(ctx,"/").resolve());Map<String,Long> entries=listing(ctx,socket);
       check(entries.size()==3&&entries.get("same.iso")==1&&entries.containsKey("ação.iso")&&entries.containsKey("游戏.iso"),
           "merged listing preserves UTF-8 names and first-root metadata");
     }

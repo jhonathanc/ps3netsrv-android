@@ -1,16 +1,18 @@
 # Server lifecycle and screen-off operation
 
-The foreground service owns the listener, accepted connections, CPU/Wi-Fi locks
-and Ethernet network callback. Recreating or closing an activity does not stop
+The foreground service owns the listener, accepted connections and CPU/Wi-Fi
+locks. Recreating or closing an activity does not stop
 the service. The screen observes a process-local `LiveData<ServerState>` with
 stopped, starting, running and stopping states, using the listener's actual
 port/folder snapshot. Running is published only after a successful socket bind.
 An occupied port returns the service and UI to stopped and releases its resources.
+The listener accepts sessions on current LAN addresses and loopback. Wi-Fi and
+Ethernet changes leave the process's default network selection to Android.
 
 Repeated start commands leave the existing listener and clients intact. A settings
 restart closes the previous listener and clients before starting a replacement on
-the service's single executor. An intentional stop releases all sockets, locks,
-network callbacks and the foreground notification. `START_STICKY` reconstructs
+the service's single executor. An intentional stop releases all sockets, locks
+and the foreground notification. `START_STICKY` reconstructs
 the listener from saved settings after an OS process restart; existing TCP
 connections cannot survive process death. Force-stop, reboot and explicit user
 stops do not automatically start the server.

@@ -45,7 +45,6 @@ public class PS3NetService extends Service {
   private PS3NetSrvTask task;
   private PowerManager.WakeLock wakeLock;
   private WifiManager.WifiLock wifiLock;
-  private ServerNetworkMonitor networkMonitor;
 
   private final Thread.UncaughtExceptionHandler exceptionHandler = (thread, throwable) -> {
     FileLogger.logError("Server error", throwable);
@@ -113,7 +112,6 @@ public class PS3NetService extends Service {
       // Repeated starts must not queue a second listener on the same port.
       if (task == null) {
         acquireWakeLocks();
-        setupNetworkMonitoring();
         startTask();
       }
       // A null intent after process death rebuilds the server from saved settings.
@@ -177,19 +175,6 @@ public class PS3NetService extends Service {
     wakeLock = null;
   }
 
-  private void setupNetworkMonitoring() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && networkMonitor == null) {
-      networkMonitor = new ServerNetworkMonitor(this, mainHandler);
-    }
-  }
-
-  private void stopNetworkMonitoring() {
-    if (networkMonitor != null) {
-      networkMonitor.stop();
-      networkMonitor = null;
-    }
-  }
-
   private void stopTask() {
     PS3NetSrvTask previous = task;
     task = null; // Ignore callbacks from the previous listener during a restart.
@@ -233,7 +218,6 @@ public class PS3NetService extends Service {
   private void finishServer() {
     try {
       stopTask();
-      stopNetworkMonitoring();
     } finally {
       releaseWakeLocks();
       stopForeground(true);

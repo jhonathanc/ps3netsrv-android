@@ -5,21 +5,32 @@ import android.util.Log;
 
 import com.jhonju.ps3netsrv.app.PS3NetSrvApp;
 import com.jhonju.ps3netsrv.app.SettingsService;
+import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class FileLogger {
 
   private static final String ERROR_LOG_FILE = "ps3netsrv_error.log";
   private static final String COMMAND_LOG_FILE = "ps3netsrv_commands.log";
+  private static final int MAX_LOG_BYTES = 2 * 1024 * 1024;
+  private static final int MAX_MESSAGE_LENGTH = 32 * 1024;
   private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
+  private static final ThreadPoolExecutor writer = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
+      new ArrayBlockingQueue<>(256), task -> {
+        Thread thread = new Thread(task, "PS3NetSrv diagnostics");
+        thread.setDaemon(true);
+        return thread;
+      }, new ThreadPoolExecutor.DiscardPolicy());
 
   public static void logInfo(String message) {
     if (!SettingsService.isLogCommands())
@@ -82,19 +93,25 @@ public class FileLogger {
     writeLog(COMMAND_LOG_FILE, "[" + opcodeName + "] " + dataHex);
   }
 
-  private static synchronized void writeLog(String fileName, String content) {
+  private static void writeLog(String fileName, String content) {
+    String message = content.length() > MAX_MESSAGE_LENGTH
+        ? content.substring(0, MAX_MESSAGE_LENGTH) + " [truncated]" : content;
+    Date time = new Date();
+    writer.execute(() -> appendLog(fileName, time, message));
+  }
+
+  private static synchronized void appendLog(String fileName, Date time, String message) {
     File logFile = getLogFile(fileName);
-    if (logFile == null)
-      return;
+    byte[] record = ("[" + DATE_FORMAT.format(time) + "] " + message + "\n").getBytes(StandardCharsets.UTF_8);
+    boolean append = true;
+    if (logFile.length() + record.length > MAX_LOG_BYTES) {
+      File previous = getLogFile(fileName + ".1");
+      // If rotation cannot finish, cap the active file by starting it over.
+      append = (!previous.exists() || previous.delete()) && logFile.renameTo(previous);
+    }
 
-    try (FileOutputStream fos = new FileOutputStream(logFile, true);
-         OutputStreamWriter writer = new OutputStreamWriter(fos)) {
-
-      String timestamp = DATE_FORMAT.format(new Date());
-      writer.append("[").append(timestamp)
-          .append("] ")
-          .append(content)
-          .append("\n");
+    try (FileOutputStream out = new FileOutputStream(logFile, append)) {
+      out.write(record);
     } catch (IOException e) {
       Log.e("FileLogger", "Failed to write to " + fileName, e);
     }

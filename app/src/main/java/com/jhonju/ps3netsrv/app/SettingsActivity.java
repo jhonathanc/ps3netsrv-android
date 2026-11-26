@@ -235,6 +235,9 @@ public class SettingsActivity extends AppCompatActivity {
         btnSelectFolder.setOnClickListener(view -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 folderPickerLauncher.launch(intent);
             } else {
                 if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.JELLY_BEAN) {
@@ -252,22 +255,24 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void handleFolderPickerResult(ActivityResult result) {
-        if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-            Uri selectedData = result.getData().getData();
-            if (selectedData != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                    try {
-                        getContentResolver().takePersistableUriPermission(
-                                selectedData,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                    } catch (SecurityException e) {
-                        Log.e("SettingsActivity",
-                                "Persist URI failed: " + e.getMessage());
-                    }
-                }
-                viewModel.addFolder(selectedData.toString());
-            }
+        Intent data = result.getData();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
+                || result.getResultCode() != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri folder = data.getData();
+        int grantedModes = data.getFlags()
+                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((grantedModes & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+            showMessage(btnSelectFolder, getString(R.string.read_external_permission_error));
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(folder, grantedModes);
+            viewModel.addFolder(folder.toString());
+        } catch (SecurityException e) {
+            Log.w("SettingsActivity", "Could not retain folder permission", e);
+            showMessage(btnSelectFolder, getString(R.string.read_external_permission_error));
         }
     }
 

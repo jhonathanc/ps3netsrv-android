@@ -209,6 +209,11 @@ public class FileCustom implements IFile {
   }
 
   @Override
+  public boolean deleteEmptyDirectory() {
+    return file.isDirectory() && file.delete();
+  }
+
+  @Override
   public long length() {
     if (!openContent && file.isFile()
         && file.getName().toLowerCase(Locale.US).endsWith(MULTIPART_ISO_SUFFIX)) {

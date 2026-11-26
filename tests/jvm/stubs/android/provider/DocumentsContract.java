@@ -1,6 +1,7 @@
 package android.provider;
 import android.net.Uri;
 public class DocumentsContract {
+  public static final String EXTRA_LOADING = "loading", EXTRA_ERROR = "error";
   public static String getDocumentId(Uri uri) { return uri.toString(); }
   public static Uri buildChildDocumentsUriUsingTree(Uri uri,String id) { return Uri.parse(id); }
   public static Uri buildDocumentUriUsingTree(Uri uri,String id) { return Uri.parse(id); }

@@ -11,8 +11,14 @@ import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.REDKEY_FOLDER_NAME;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.SECTOR_SIZE;
 
 import android.content.ContentResolver;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 
+import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.R;
@@ -277,6 +283,34 @@ public class DocumentFileCustom implements IFile {
   @Override
   public boolean delete() {
     return documentFile.delete();
+  }
+
+  @Override
+  public boolean deleteEmptyDirectory() throws IOException {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || !isDirectory()) return false;
+    try (Cursor children = queryChildren(DocumentsContract.Document.COLUMN_DOCUMENT_ID)) {
+      requireCompleteChildren(children);
+      if (children.moveToNext()) return false;
+    } catch (RuntimeException e) {
+      throw new IOException("Could not inspect directory contents before deleting", e);
+    }
+    return documentFile.delete();
+  }
+
+  @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
+  Cursor queryChildren(String... projection) {
+    Uri uri = documentFile.getUri();
+    Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri));
+    return contentResolver.query(children, projection, null, null, null);
+  }
+
+  @RequiresApi(api = Build.VERSION_CODES.KITKAT)
+  static void requireCompleteChildren(Cursor children) throws IOException {
+    if (children == null) throw new IOException("Provider did not return directory contents");
+    Bundle extras = children.getExtras();
+    if (extras.getBoolean(DocumentsContract.EXTRA_LOADING) || extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
+      throw new IOException("Provider did not finish listing the directory");
+    }
   }
 
   @Override

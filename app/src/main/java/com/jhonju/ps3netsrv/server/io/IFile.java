@@ -9,6 +9,9 @@ public interface IFile extends Closeable {
     boolean isFile();
     boolean isDirectory();
     boolean delete();
+    default boolean deleteEmptyDirectory() throws IOException {
+        return false;
+    }
     long length();
     default long storageLength() {
         return length();

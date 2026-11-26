@@ -1,8 +1,10 @@
 package com.jhonju.ps3netsrv.app;
 
 import android.Manifest;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -94,6 +96,12 @@ public class SettingsActivity extends AppCompatActivity {
         setupSaveButton();
         setupAddFolderButton();
         setupIpControls();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) releaseUnsharedFolderPermissions();
+        super.onDestroy();
     }
 
     private void initViews() {
@@ -228,6 +236,7 @@ public class SettingsActivity extends AppCompatActivity {
             if (PS3NetService.isRunning()) {
                 PS3NetService.restart(this);
             }
+            releaseUnsharedFolderPermissions();
         }
     }
 
@@ -273,6 +282,28 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (SecurityException e) {
             Log.w("SettingsActivity", "Could not retain folder permission", e);
             showMessage(btnSelectFolder, getString(R.string.read_external_permission_error));
+        }
+    }
+
+    private void releaseUnsharedFolderPermissions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;
+        List<String> sharedFolders = SettingsService.getFolders();
+        ContentResolver resolver = getContentResolver();
+        for (UriPermission permission : resolver.getPersistedUriPermissions()) {
+            Uri folder = permission.getUri();
+            List<String> segments = folder.getPathSegments();
+            if (segments.size() != 2 || !"tree".equals(segments.get(0))
+                    || sharedFolders.contains(folder.toString())) {
+                continue;
+            }
+            int modes = 0;
+            if (permission.isReadPermission()) modes |= Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if (permission.isWritePermission()) modes |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            try {
+                resolver.releasePersistableUriPermission(folder, modes);
+            } catch (SecurityException e) {
+                Log.w("SettingsActivity", "Could not release removed folder permission", e);
+            }
         }
     }
 

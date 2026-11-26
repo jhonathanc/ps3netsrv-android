@@ -23,6 +23,7 @@ import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.R;
 
 public abstract class FileCommand extends AbstractCommand {
+  protected static final Object MUTATION_LOCK = new Object();
   protected final int filePathLength;
   protected String fileName;
   protected String requestedPath;
@@ -93,6 +94,15 @@ public abstract class FileCommand extends AbstractCommand {
   }
 
   protected Set<IFile> resolvePath(String formattedPath, boolean resolveParent) throws IOException {
+    return resolvePath(formattedPath, resolveParent, false);
+  }
+
+  protected IFile resolveFirstPath(String formattedPath, boolean resolveParent) throws IOException {
+    Set<IFile> files = resolvePath(formattedPath, resolveParent, true);
+    return files.isEmpty() ? null : files.iterator().next();
+  }
+
+  private Set<IFile> resolvePath(String formattedPath, boolean resolveParent, boolean firstOnly) throws IOException {
     if (resolveParent) {
       int lastSlash = formattedPath.lastIndexOf('/');
       if (lastSlash >= 0) {
@@ -159,6 +169,7 @@ public abstract class FileCommand extends AbstractCommand {
             FileLogger.logError("Error resolving canonical path", e);
           }
         }
+        if (firstOnly && !files.isEmpty()) break;
       }
       return files;
     } catch (IOException | RuntimeException | Error e) {

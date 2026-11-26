@@ -37,6 +37,7 @@ public class Context implements Closeable {
   private final List<String> rootDirectories;
   private Set<IFile> file;
   private Set<IFile> directories;
+  private OutputStream writeStream;
   private CDSectorSize cdSectorSize;
 
   /**
@@ -193,6 +194,22 @@ public class Context implements Closeable {
     return directories;
   }
 
+  public void setWriteStream(OutputStream stream) {
+    OutputStream previous = writeStream;
+    writeStream = stream;
+    if (previous != null) {
+      try {
+        previous.close();
+      } catch (IOException e) {
+        FileLogger.logWarning("Error closing write stream", e);
+      }
+    }
+  }
+
+  public OutputStream getWriteStream() {
+    return writeStream;
+  }
+
   /**
    * Checks if the server is in read-only mode.
    * 
@@ -218,6 +235,7 @@ public class Context implements Closeable {
     // Close all open files
     setFile(null);
     setDirectories(null);
+    setWriteStream(null);
 
     // Close the socket connection
     if (socket != null && !socket.isClosed()) {

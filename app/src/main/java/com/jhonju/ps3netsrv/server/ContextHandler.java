@@ -185,7 +185,7 @@ public class ContextHandler extends Thread {
         command = new CreateFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
         break;
       case NETISO_CMD_WRITE_FILE:
-        command = new WriteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), buffer.getInt(IDX_CMD_DATA_2));
+        command = new WriteFileCommand(ctx, buffer.getInt(IDX_CMD_DATA_2));
         break;
       case NETISO_CMD_MKDIR:
         command = new MakeDirCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));

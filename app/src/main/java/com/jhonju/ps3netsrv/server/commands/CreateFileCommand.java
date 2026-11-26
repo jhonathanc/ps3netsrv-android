@@ -6,7 +6,7 @@ import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.R;
 
 import java.io.IOException;
-import java.util.Set;
+import java.io.OutputStream;
 
 public class CreateFileCommand extends FileCommand {
 
@@ -16,32 +16,28 @@ public class CreateFileCommand extends FileCommand {
 
   @Override
   public void executeTask() throws PS3NetSrvException, IOException {
+    String path = receivePath();
+    ctx.setWriteStream(null);
     if (ctx.isReadOnly()) {
       send(ERROR_CODE_BYTEARRAY);
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_create_file_readonly));
     }
 
     try {
-      Set<IFile> parents = getFile(true);
-      boolean success = false;
-
-      for (IFile parent : parents) {
-        if (parent != null && parent.exists() && parent.isDirectory()) {
-          if (parent.createFile(fileName)) {
-            success = true;
+      synchronized (MUTATION_LOCK) {
+        try (IFile parent = path.isEmpty() ? null : resolveFirstPath(path, true)) {
+          if (parent == null || !parent.isDirectory()) {
+            throw new IOException(ctx.getAndroidContext().getString(R.string.error_create_file_generic, path));
           }
+          OutputStream destination = parent.openForWrite(fileName);
+          ctx.setWriteStream(destination);
         }
       }
-
-      if (!success) {
-        throw new IOException(ctx.getAndroidContext().getString(R.string.error_create_file_generic, fileName));
-      }
-      // ctx.setWriteOnlyFile(file);
-      // TODO: FIX the writeOnlyFile on ctx
-      send(SUCCESS_CODE_BYTEARRAY);
     } catch (IOException ex) {
+      ctx.setWriteStream(null);
       send(ERROR_CODE_BYTEARRAY);
       throw new PS3NetSrvException(ex.getMessage());
     }
+    send(SUCCESS_CODE_BYTEARRAY);
   }
 }

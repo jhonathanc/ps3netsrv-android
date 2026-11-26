@@ -79,6 +79,31 @@ public class ProtocolRegressionTest extends TestSupport {
     worker.start();worker.join(3000);
     check(socket.isClosed()&&ContextHandler.getSimultaneousConnections()==0,"context construction failure closes socket and releases slot");
   }
+
+  static void writeBlocks(Path base) throws Exception {
+    com.jhonju.ps3netsrv.app.SettingsService.setReadOnly(false);
+    Path destination = Files.write(base.resolve("write.bin"), new byte[]{1, 2, 3, 4, 5});
+    byte[] request = new byte[]{'/', 'w', 'r', 'i', 't', 'e', '.', 'b', 'i', 'n', 9, 8, 7, 6, 5};
+    MemorySocket socket = new MemorySocket(request);
+    try (Context ctx = context(socket, base.toString())) {
+      new CreateFileCommand(ctx, (short) 10).executeTask();
+      new WriteFileCommand(ctx, 2).executeTask();
+      new WriteFileCommand(ctx, 2).executeTask();
+      ByteBuffer reply = ByteBuffer.wrap(socket.output.toByteArray());
+      check(reply.getInt() == 0 && reply.getInt() == 2 && reply.getInt() == 2,
+          "upload opens one destination and acknowledges each block");
+      fails(EOFException.class, () -> new WriteFileCommand(ctx, 2).executeTask(),
+          "truncated write payload is rejected");
+      check(Arrays.equals(Files.readAllBytes(destination), new byte[]{9, 8, 7, 6}),
+          "completed write blocks survive an interrupted block");
+    }
+    MemorySocket noDestination = new MemorySocket(new byte[]{9, 8});
+    try (Context ctx = context(noDestination, base.toString())) {
+      new WriteFileCommand(ctx, 2).executeTask();
+      check(ByteBuffer.wrap(noDestination.output.toByteArray()).getInt() == -1,
+          "write without a created destination returns an error");
+    }
+  }
   public static void main(String[] args) throws Exception {
     byte[] packet = new byte[16]; Arrays.fill(packet, (byte)7);
     InputStream fragmented = new ByteArrayInputStream(packet) {
@@ -124,20 +149,8 @@ public class ProtocolRegressionTest extends TestSupport {
       new ReadFileCriticalCommand(ctx, size, 0).executeTask();
       check(Arrays.equals(socket.output.toByteArray(), large), "critical streaming above 4 MiB tolerates short reads");
     }
-    com.jhonju.ps3netsrv.app.SettingsService.setReadOnly(false);
-    byte[] partial = new byte[]{'/', 's','m','a','l','l','.','b','i','n',9,8};
-    try (Context ctx = context(new MemorySocket(partial), base.toString())) {
-      fails(EOFException.class, () -> new WriteFileCommand(ctx, (short)10, 8).executeTask(), "truncated write payload is rejected");
-      check(Arrays.equals(Files.readAllBytes(small), new byte[]{1,2,3}), "truncated write preserves file contents");
-    }
+    writeBlocks(base);
     idleMountedConnection(base);
     socketFailure(base);
-    byte[] complete=new byte[]{'/','s','m','a','l','l','.','b','i','n',9,8};
-    MemorySocket writeSocket=new MemorySocket(complete);
-    try(Context ctx=context(writeSocket,base.toString())) {
-      new WriteFileCommand(ctx,(short)10,2).executeTask();
-      check(ByteBuffer.wrap(writeSocket.output.toByteArray()).getInt()==2
-          && Arrays.equals(Files.readAllBytes(small),new byte[]{9,8}),"complete write still stores payload and acknowledges length");
-    }
   }
 }

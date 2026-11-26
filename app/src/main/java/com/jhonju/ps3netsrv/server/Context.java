@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server;
 
+import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
@@ -11,6 +12,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
@@ -29,6 +34,7 @@ import android.content.ContentResolver;
  * @author JCorrêa
  */
 public class Context implements Closeable {
+  private static final int MAX_DIRECTORY_ENTRY_NAME_BYTES = 255;
   private Socket socket;
   private final ContentResolver contentResolver;
   private final android.content.Context androidContext;
@@ -37,6 +43,9 @@ public class Context implements Closeable {
   private final List<String> rootDirectories;
   private Set<IFile> file;
   private Set<IFile> directories;
+  private Iterator<IFile> directoryIterator = Collections.<IFile>emptyList().iterator();
+  private Iterator<IFile> directoryEntries = Collections.<IFile>emptyList().iterator();
+  private final Set<String> listedNames = new HashSet<>();
   private OutputStream writeStream;
   private CDSectorSize cdSectorSize;
 
@@ -186,12 +195,42 @@ public class Context implements Closeable {
   }
 
   public void setDirectories(Set<IFile> directories) {
+    while (directoryEntries.hasNext()) closeFile(directoryEntries.next());
     closeFiles(this.directories);
     this.directories = directories;
+    this.directoryIterator = directories != null
+        ? directories.iterator() : Collections.<IFile>emptyList().iterator();
+    this.directoryEntries = Collections.<IFile>emptyList().iterator();
+    listedNames.clear();
   }
 
   public Set<IFile> getDirectories() {
     return directories;
+  }
+
+  public IFile nextDirectoryEntry() throws IOException {
+    while (true) {
+      while (directoryEntries.hasNext()) {
+        IFile entry = directoryEntries.next();
+        boolean selected = false;
+        try {
+          String name = entry.getName();
+          selected = name != null && !name.isEmpty() && !name.equals(".") && !name.equals("..")
+              && name.indexOf('\0') < 0
+              && name.getBytes(StandardCharsets.UTF_8).length <= MAX_DIRECTORY_ENTRY_NAME_BYTES
+              && listedNames.add(name);
+          if (selected) return entry;
+        } finally {
+          if (!selected) closeFile(entry);
+        }
+      }
+      if (!directoryIterator.hasNext()) {
+        setDirectories(null);
+        return null;
+      }
+      IFile[] entries = directoryIterator.next().listFiles();
+      if (entries != null) directoryEntries = Arrays.asList(entries).iterator();
+    }
   }
 
   public void setWriteStream(OutputStream stream) {

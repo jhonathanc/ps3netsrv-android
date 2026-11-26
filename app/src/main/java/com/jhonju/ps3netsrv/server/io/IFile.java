@@ -10,6 +10,9 @@ public interface IFile extends Closeable {
     boolean isDirectory();
     boolean delete();
     long length();
+    default long storageLength() {
+        return length();
+    }
     IFile[] listFiles() throws IOException;
     long lastModified();
     String getName();

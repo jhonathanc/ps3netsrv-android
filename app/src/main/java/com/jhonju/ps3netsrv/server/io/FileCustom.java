@@ -244,6 +244,11 @@ public class FileCustom implements IFile {
   }
 
   @Override
+  public long storageLength() {
+    return file.length();
+  }
+
+  @Override
   public long lastModified() {
     return file.lastModified();
   }

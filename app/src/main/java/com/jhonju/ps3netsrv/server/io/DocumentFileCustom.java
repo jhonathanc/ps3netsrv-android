@@ -318,6 +318,11 @@ public class DocumentFileCustom implements IFile {
   }
 
   @Override
+  public long storageLength() {
+    return documentFile.length();
+  }
+
+  @Override
   public long lastModified() {
     return documentFile.lastModified();
   }

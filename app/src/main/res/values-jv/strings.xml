@@ -69,7 +69,6 @@
     <string name="error_file_not_writable">Berkas ora bisa ditulisi utawa ora ana</string>
     <string name="notification_channel_name">Layanan latar mburi PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv mlaku ing latar mburi</string>
-    <string name="language_changed_dialog_message">Basa wis diganti. Aplikasi kudu diwiwiti maneh kanggo ngetrapake owah-owahan. Server bakal diwiwiti maneh.</string>
     <string name="server_restart_prompt">Server lagi mlaku. Wiwiti maneh kanggo ngetrapake owah-owahan?</string>
     <string name="error_blocked_connection">Sambungan ditolak: %s</string>
     <string name="error_connection_limit_reached">Wates sambungan wis kagayuh</string>

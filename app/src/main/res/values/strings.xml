@@ -87,7 +87,6 @@
     <string name="error_file_not_writable">File is not writable or does not exist</string>
     <string name="notification_channel_name">PS3NetSrv Background Service</string>
     <string name="notification_title">PS3NetSrv is running in background</string>
-    <string name="language_changed_dialog_message">Language changed. Application needs to restart to apply changes. The server will be restarted.</string>
     <string name="server_restart_prompt">Server is running. Restart to apply changes?</string>
     <string name="error_blocked_connection">Connection refused: %s</string>
     <string name="error_connection_limit_reached">Connection limit reached</string>

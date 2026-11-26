@@ -4,24 +4,19 @@ import android.content.Context;
 
 import androidx.multidex.MultiDexApplication;
 
-import java.lang.ref.WeakReference;
+import com.jhonju.ps3netsrv.app.utils.LocaleHelper;
 
 public class PS3NetSrvApp extends MultiDexApplication {
 
-    private static WeakReference<Context> contextRef;
+    private static Context appContext;
 
     @Override
     public void onCreate() {
         super.onCreate();
-        contextRef = new WeakReference<>(getApplicationContext());
+        appContext = LocaleHelper.followLanguage(getApplicationContext());
     }
 
     public static Context getAppContext() {
-        return contextRef != null ? contextRef.get() : null;
-    }
-
-    @Override
-    protected void attachBaseContext(Context base) {
-        super.attachBaseContext(com.jhonju.ps3netsrv.app.utils.LocaleHelper.onAttach(base));
+        return appContext;
     }
 }

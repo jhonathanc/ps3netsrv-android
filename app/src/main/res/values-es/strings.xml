@@ -71,7 +71,6 @@
     <string name="error_file_not_writable">No se puede escribir en el archivo o el archivo no existe</string>
     <string name="notification_channel_name">Servicio en segundo plano de PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv se está ejecutando en segundo plano</string>
-    <string name="language_changed_dialog_message">Idioma cambiado. La aplicación necesita reiniciarse para aplicar los cambios. El servidor se reiniciará.</string>
     <string name="server_restart_prompt">El servidor está en ejecución. ¿Reiniciar para aplicar los cambios?</string>
     <string name="error_blocked_connection">Conexión rechazada: %s</string>
     <string name="error_connection_limit_reached">Se ha alcanzado el límite de conexiones</string>

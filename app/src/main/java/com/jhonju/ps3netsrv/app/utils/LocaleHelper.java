@@ -2,7 +2,9 @@ package com.jhonju.ps3netsrv.app.utils;
 
 import android.annotation.TargetApi;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
@@ -16,7 +18,7 @@ public class LocaleHelper {
     private static final String SELECTED_LANGUAGE = "Locale.Helper.Selected.Language";
 
     public static Context onAttach(Context context) {
-        return setLocale(context, getLanguage(context));
+        return localize(context, getLanguage(context));
     }
 
     public static String getLanguage(Context context) {
@@ -26,12 +28,37 @@ public class LocaleHelper {
     public static Context setLocale(Context context, String language) {
         language = Language.fromCode(language).getCode();
         persist(context, language);
+        return localize(context, language);
+    }
 
+    private static Context localize(Context context, String language) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             return updateResources(context, language);
         }
 
         return updateResourcesLegacy(context, language);
+    }
+
+    public static Context followLanguage(Context context) {
+        return new ContextWrapper(context) {
+            private String language;
+            private Resources resources;
+
+            @Override
+            public synchronized Resources getResources() {
+                String selected = getLanguage(getBaseContext());
+                if (!selected.equals(language)) {
+                    resources = localize(getBaseContext(), selected).getResources();
+                    language = selected;
+                }
+                return resources;
+            }
+
+            @Override
+            public AssetManager getAssets() {
+                return getResources().getAssets();
+            }
+        };
     }
 
     private static String getPersistedData(Context context, String defaultLanguage) {

@@ -3,6 +3,8 @@
     <color name="colorPrimary">#00439C</color> <!-- PS Blue -->
     <color name="colorPrimaryDark">#003087</color>
     <color name="colorAccent">#0070D1</color>
+    <color name="colorTextOnAccent">#FFFFFF</color>
+    <color name="colorToolbarBackground">@color/colorPrimary</color>
     <color name="colorBackground">#F5F5F5</color>
     <color name="colorSurface">#FFFFFF</color>
     <color name="textColorPrimary">#000000</color>

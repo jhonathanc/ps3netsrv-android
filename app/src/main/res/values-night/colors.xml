@@ -4,6 +4,8 @@
     <color name="colorPrimary">#90CAF9</color>
     <color name="colorPrimaryDark">#000000</color>
     <color name="colorAccent">#64B5F6</color>
+    <color name="colorTextOnAccent">#102737</color>
+    <color name="colorToolbarBackground">@color/colorSurface</color>
     
     <!-- Dark High Contrast Backgrounds -->
     <color name="colorBackground">#121212</color>

@@ -11,6 +11,7 @@ import com.jhonju.ps3netsrv.R;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
 
@@ -53,9 +54,14 @@ public class OpenFileCommand extends FileCommand {
 
   @Override
   public void executeTask() throws IOException, PS3NetSrvException {
-    Set<IFile> files = getFile();
-    if (files == null || files.isEmpty()) {
-      ctx.setFile(null);
+    String path = receivePath();
+    ctx.setFile(null);
+    if (virtualIsoPs3Mode == null && "CLOSEFILE".equals(path)) {
+      send(new OpenFileResult(ERROR_CODE, 0));
+      return;
+    }
+    Set<IFile> files = resolvePath(path, false);
+    if (files.isEmpty()) {
       send(new OpenFileResult());
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_open_file_not_exists));
     }
@@ -85,6 +91,14 @@ public class OpenFileCommand extends FileCommand {
       Set<IFile> newFiles = new java.util.HashSet<>();
       newFiles.add(file);
       files = newFiles;
+    } else if (!file.isFile()) {
+      Context.closeFiles(files);
+      send(new OpenFileResult());
+      throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_open_file_not_exists));
+    } else {
+      files.remove(file);
+      Context.closeFiles(files);
+      files = Collections.singleton(file);
     }
 
     ctx.setFile(files);

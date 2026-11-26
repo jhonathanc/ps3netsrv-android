@@ -80,12 +80,20 @@ public class FileRegressionTest extends TestSupport {
         Set<IFile> files=new ProbeCommand(ctx,"/PKG").resolve();ctx.setFile(files);
         check(files.iterator().next().isDirectory(),"ordinary PKG lookup remains a directory, SAF="+saf);
       }
-      for(String path:new String[]{"/***PS3***/PKG","/***DVD***/PKG/test.pkg"}) {
+      MemorySocket close = new MemorySocket("/CLOSEFILE");
+      try (Context ctx = context(close, root)) {
+        ctx.setFile(Collections.singleton(new FileCustom(pkg.resolve("test.pkg").toFile())));
+        new OpenFileCommand(ctx, (short) 10).executeTask();
+        ByteBuffer reply = ByteBuffer.wrap(close.output.toByteArray());
+        check(reply.getLong() == -1 && reply.getLong() == 0 && ctx.getFile() == null,
+            "CLOSEFILE closes the active file without an error, SAF=" + saf);
+      }
+      for(String path:new String[]{"/***PS3***/PKG","/***DVD***/PKG/test.pkg","/PKG"}) {
         MemorySocket socket=new MemorySocket(path);
         try(Context ctx=context(socket,root)) {
           fails(com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException.class,
               ()->new OpenFileCommand(ctx,(short)path.length()).executeTask(),
-              "invalid virtual ISO source fails OPEN: "+path+", SAF="+saf);
+              "invalid file source fails OPEN: "+path+", SAF="+saf);
           byte[] reply=socket.output.toByteArray();
           check(reply.length==16&&ByteBuffer.wrap(reply).getLong()==-1&&ctx.getFile()==null,
               "invalid virtual ISO source returns the normal OPEN failure response");

@@ -149,20 +149,21 @@ public class PS3NetSrvTask implements Runnable {
           } catch (SocketException e) {
             FileLogger.logWarning("Could not enable TCP keepalive for " + hostAddress, e);
           }
-          FileLogger.logInfo("Client connected from IP: " + hostAddress);
           synchronized (this) {
             if (!isRunning) {
               closeSocket(clientSocket);
               break;
             }
+            if (maxConnections > 0 && clients.size() >= maxConnections) {
+              FileLogger.logWarning("Connection limit reached (" + maxConnections + "). Rejecting " + hostAddress);
+              closeSocket(clientSocket);
+              continue;
+            }
+            FileLogger.logInfo("Client connected from IP: " + hostAddress);
             ContextHandler handler = new ContextHandler(clientSocket, folderPaths, contentResolver,
                 exceptionHandler, androidContext, clients::remove);
             clients.add(handler);
-            if (!handler.startIfCapacity(maxConnections)) {
-              clients.remove(handler);
-              FileLogger.logWarning("Connection limit reached (" + maxConnections + "). Rejecting " + hostAddress);
-              closeSocket(clientSocket);
-            }
+            handler.start();
           }
         } catch (IOException e) {
           if (isRunning) {

@@ -171,6 +171,37 @@ public class StateRegressionTest {
     }
   }
 
+  static void independentListenerLimits() throws Exception {
+    Field serverField = PS3NetSrvTask.class.getDeclaredField("serverSocket");
+    serverField.setAccessible(true);
+    List<PS3NetSrvTask> listeners = new ArrayList<>();
+    List<Thread> workers = new ArrayList<>();
+    List<Socket> clients = new ArrayList<>();
+    try {
+      for (int i = 0; i < 2; i++) {
+        PS3NetSrvTask task = new PS3NetSrvTask(0, Collections.emptyList(), 1, Collections.emptySet(),
+            EListType.LIST_TYPE_NONE, (thread, error) -> {}, new android.content.ContentResolver(),
+            new android.content.Context());
+        listeners.add(task);
+        CountDownLatch listening = new CountDownLatch(1);
+        task.setOnStarted(listening::countDown);
+        Thread worker = new Thread(task);
+        workers.add(worker);
+        worker.start();
+        if (!listening.await(3, TimeUnit.SECONDS)) throw new AssertionError("listener did not start");
+        clients.add(new Socket("127.0.0.1", ((ServerSocket) serverField.get(task)).getLocalPort()));
+        for (int attempt = 0; attempt < 500 && ContextHandler.getSimultaneousConnections() < clients.size();
+             attempt++) Thread.sleep(2);
+        expect("listener has its own client capacity", ContextHandler.getSimultaneousConnections(), clients.size());
+      }
+    } finally {
+      for (Socket client : clients) client.close();
+      for (PS3NetSrvTask listener : listeners) listener.shutdown();
+      for (Thread worker : workers) worker.join(3000);
+      for (int i = 0; i < 500 && ContextHandler.getSimultaneousConnections() != 0; i++) Thread.sleep(2);
+    }
+  }
+
   static void serverLifecycle() throws Exception {
     java.util.concurrent.atomic.AtomicInteger started = new java.util.concurrent.atomic.AtomicInteger();
     java.util.concurrent.atomic.AtomicInteger errors = new java.util.concurrent.atomic.AtomicInteger();
@@ -234,6 +265,6 @@ public class StateRegressionTest {
 
   public static void main(String[]args) throws Exception {
     migration();filtering();ipv4Preferences();filterModeMigration();readOnlyDefaults();
-    race();admissionControls();localAddressAdmission();serverLifecycle();
+    race();admissionControls();localAddressAdmission();independentListenerLimits();serverLifecycle();
   }
 }

@@ -129,8 +129,8 @@ public class SettingsViewModel extends ViewModel {
     int parsedPort;
     try {
       parsedPort = Integer.parseInt(portStr.trim());
-      if (parsedPort <= 1024)
-        return false; // Or handle specific error
+      if (!SettingsService.isValidPort(parsedPort))
+        return false;
     } catch (NumberFormatException e) {
       return false;
     }

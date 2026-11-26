@@ -8,7 +8,7 @@
     <string name="hello_second_fragment">Hola, segundo fragmento. Argumento: %1$s</string>
     <string name="port">Puerto:</string>
     <string name="folder">Carpeta:</string>
-    <string name="negativePortValue">El puerto debe ser mayor que 1024.</string>
+    <string name="negativePortValue">El puerto debe estar entre 1024 y 65535.</string>
     <string name="invalidPortValue">Puerto inválido</string>
     <string name="invalidFolder">Carpeta no válida</string>
     <string name="saveSuccess">Se ha guardado la configuración</string>

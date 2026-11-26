@@ -9,7 +9,7 @@
 
     <string name="port">ポート：</string>
     <string name="folder">フォルダー：</string>
-    <string name="negativePortValue">ポートー1024以上でぃなきりばなやびらん。</string>
+    <string name="negativePortValue">ポートー1024以上、65535以下でぃなきりばなやびらん。</string>
     <string name="invalidPortValue">無効やるポート</string>
     <string name="invalidFolder">無効やるフォルダー</string>
     <string name="saveSuccess">設定ぬたぶらりやびたん</string>

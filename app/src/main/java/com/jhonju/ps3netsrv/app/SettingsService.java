@@ -93,11 +93,17 @@ public class SettingsService {
   }
 
   public static void setPort(int port) {
-    if (port < 1024 || port > 65535) port = 38008; // default to safe port
+    if (!isValidPort(port)) {
+      throw new IllegalArgumentException("Port must be between 1024 and 65535");
+    }
     cachedPort = port;
     SharedPreferences.Editor editor = spPort.edit();
     editor.putInt(settings, port);
     editor.apply();
+  }
+
+  public static boolean isValidPort(int port) {
+    return port >= 1024 && port <= 65535;
   }
 
   public static List<String> getFolders() {

@@ -198,7 +198,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         try {
             int p = Integer.parseInt(portStr);
-            if (p <= 1024) {
+            if (!SettingsService.isValidPort(p)) {
                 showMessage(view, getString(R.string.negativePortValue));
                 return;
             }

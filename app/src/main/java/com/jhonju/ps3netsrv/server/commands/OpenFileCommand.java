@@ -45,6 +45,11 @@ public class OpenFileCommand extends FileCommand {
   }
 
   @Override
+  protected void sendPathError() throws IOException, PS3NetSrvException {
+    send(new OpenFileResult());
+  }
+
+  @Override
   public void executeTask() throws IOException, PS3NetSrvException {
     Set<IFile> files = getFile();
     if (files == null || files.isEmpty()) {

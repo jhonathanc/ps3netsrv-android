@@ -14,6 +14,7 @@ import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -33,21 +34,18 @@ public abstract class FileCommand extends AbstractCommand {
     this.filePathLength = filePathLength & 0xffff;
   }
 
-  private String getFormattedPath(String path) {
+  private static String normalizePath(String path) {
     int end = path.length();
     while (end > 0 && path.charAt(end - 1) == '\0') end--;
-    if (end < path.length()) path = path.substring(0, end);
-
-    // Path Traversal Protection: Reject any path containing ".."
-    if (path.contains("..")) {
-      return null;
+    if (end == 0) return null;
+    StringBuilder normalized = new StringBuilder(end);
+    for (String segment : path.substring(0, end).split("/")) {
+      if (segment.equals("..") || segment.indexOf('\0') >= 0) return null;
+      if (segment.isEmpty() || segment.equals(".")) continue;
+      if (normalized.length() > 0) normalized.append('/');
+      normalized.append(segment);
     }
-
-    if (path.equals("/.") || path.equals("/"))
-      path = "";
-    if (path.startsWith("/"))
-      path = path.substring(1);
-    return path;
+    return normalized.toString();
   }
 
   protected Set<IFile> getFile() throws IOException, PS3NetSrvException {
@@ -55,13 +53,23 @@ public abstract class FileCommand extends AbstractCommand {
   }
 
   protected Set<IFile> getFile(boolean resolveParent) throws IOException, PS3NetSrvException {
+    return resolvePath(receivePath(), resolveParent);
+  }
+
+  protected String receivePath() throws IOException, PS3NetSrvException {
     ByteBuffer buffer = BinaryUtils.readCommandData(ctx.getInputStream(), this.filePathLength);
     if (buffer == null) {
-      send(ERROR_CODE_BYTEARRAY);
+      sendPathError();
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_receiving_filename));
     }
 
-    String path = new String(buffer.array(), StandardCharsets.UTF_8);
+    String path;
+    try {
+      path = StandardCharsets.UTF_8.newDecoder().decode(buffer).toString();
+    } catch (CharacterCodingException e) {
+      sendPathError();
+      throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_invalid_path));
+    }
 
     // Strip Virtual ISO prefixes if present (based on C++ ps3netsrv implementation)
     if (path.startsWith("/***PS3***/")) {
@@ -71,33 +79,32 @@ public abstract class FileCommand extends AbstractCommand {
       virtualIsoPs3Mode = false;
       path = path.substring(10);
     }
-    this.requestedPath = path;
-
-    LinkedHashSet<IFile> files = new LinkedHashSet<>();
-
-    String formattedPath = getFormattedPath(path);
+    String formattedPath = normalizePath(path);
     if (formattedPath == null) {
-      send(ERROR_CODE_BYTEARRAY);
+      sendPathError();
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_invalid_path));
     }
+    requestedPath = formattedPath;
+    return formattedPath;
+  }
 
-    String childName;
+  protected void sendPathError() throws IOException, PS3NetSrvException {
+    send(ERROR_CODE_BYTEARRAY);
+  }
 
+  protected Set<IFile> resolvePath(String formattedPath, boolean resolveParent) throws IOException {
     if (resolveParent) {
-      if (formattedPath.endsWith("/")) {
-        formattedPath = formattedPath.substring(0, formattedPath.length() - 1);
-      }
       int lastSlash = formattedPath.lastIndexOf('/');
       if (lastSlash >= 0) {
-        childName = formattedPath.substring(lastSlash + 1);
+        fileName = formattedPath.substring(lastSlash + 1);
         formattedPath = formattedPath.substring(0, lastSlash);
       } else {
-        childName = formattedPath;
+        fileName = formattedPath;
         formattedPath = "";
       }
-      this.fileName = childName;
     }
 
+    LinkedHashSet<IFile> files = new LinkedHashSet<>();
     try {
       for (String rootDirectory : ctx.getRootDirectories()) {
         if (rootDirectory.startsWith("content:")) {
@@ -111,12 +118,6 @@ public abstract class FileCommand extends AbstractCommand {
           if (!formattedPath.isEmpty()) {
             String[] paths = formattedPath.split("/");
             for (String s : paths) {
-              if (s.isEmpty())
-                continue;
-            
-              // Check for potential traversal in individual segments (redundant but safe)
-              if (s.equals("..") || s.equals(".")) continue;
-
               DocumentFile found = findFileSafely(documentFile, s);
               if (found == null) {
                 documentFile = null;
@@ -147,7 +148,7 @@ public abstract class FileCommand extends AbstractCommand {
             String rootPrefix = rootCanonical.endsWith(java.io.File.separator)
                 ? rootCanonical : rootCanonical + java.io.File.separator;
             if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
-              FileLogger.logWarning("Path traversal attempt blocked: " + path + " resolves to " + targetCanonical);
+              FileLogger.logWarning("Path outside the shared root: " + formattedPath + " resolves to " + targetCanonical);
               continue;
             }
           

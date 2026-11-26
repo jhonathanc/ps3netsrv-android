@@ -55,6 +55,11 @@ public class StatFileCommand extends FileCommand {
   }
 
   @Override
+  protected void sendPathError() throws IOException, PS3NetSrvException {
+    send(new StatFileResult());
+  }
+
+  @Override
   public void executeTask() throws IOException, PS3NetSrvException {
     ctx.setFile(null);
     Set<IFile> files = getFile();

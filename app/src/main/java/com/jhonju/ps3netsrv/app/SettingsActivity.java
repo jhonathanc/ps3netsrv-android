@@ -242,14 +242,16 @@ public class SettingsActivity extends AppCompatActivity {
             return;
         }
         Uri folder = data.getData();
-        int grantedModes = data.getFlags()
-                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        if ((grantedModes & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+        int flags = data.getFlags();
+        if ((flags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
             showMessage(btnSelectFolder, getString(R.string.read_external_permission_error));
             return;
         }
         try {
-            getContentResolver().takePersistableUriPermission(folder, grantedModes);
+            getContentResolver().takePersistableUriPermission(folder,
+                    (flags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+                            ? Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            : Intent.FLAG_GRANT_READ_URI_PERMISSION);
             viewModel.addFolder(folder.toString());
         } catch (SecurityException e) {
             Log.w("SettingsActivity", "Could not retain folder permission", e);

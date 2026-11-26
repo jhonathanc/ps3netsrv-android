@@ -104,6 +104,13 @@ public class StateRegressionTest {
     expect("stable mode takes precedence over the old ID", SettingsService.getListType(),
         com.jhonju.ps3netsrv.R.id.rbBlocked);
   }
+
+  static void readOnlyDefaults() {
+    PS3NetSrvApp.getAppContext().clear();
+    expect("new installations are read-only", SettingsService.isReadOnly(), true);
+    SettingsService.setReadOnly(false);
+    expect("explicitly enabled writes are preserved", SettingsService.isReadOnly(), false);
+  }
   static void admissionControls() throws Exception {
     Field serverField=PS3NetSrvTask.class.getDeclaredField("serverSocket");serverField.setAccessible(true);
     for(int limit:new int[]{0,3}) {
@@ -196,7 +203,7 @@ public class StateRegressionTest {
   }
 
   public static void main(String[]args) throws Exception {
-    migration();filtering();ipv4Preferences();filterModeMigration();
+    migration();filtering();ipv4Preferences();filterModeMigration();readOnlyDefaults();
     race();admissionControls();serverLifecycle();
   }
 }

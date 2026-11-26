@@ -38,7 +38,6 @@ public class SettingsService {
   private static Integer cachedPort = null;
   private static Set<String> cachedIps = null;
   private static Integer cachedMaxConnections = null;
-  private static Boolean cachedReadOnly = null;
   private static Boolean cachedLogErrors = null;
   private static Boolean cachedLogCommands = null;
   private static List<String> cachedFolders = null;
@@ -120,14 +119,10 @@ public class SettingsService {
   }
 
   public static boolean isReadOnly() {
-    if (cachedReadOnly == null) {
-      cachedReadOnly = spReadOnly.getBoolean(settings, false);
-    }
-    return cachedReadOnly;
+    return spReadOnly.getBoolean(settings, true);
   }
 
   public static void setReadOnly(boolean readOnly) {
-    cachedReadOnly = readOnly;
     SharedPreferences.Editor editor = spReadOnly.edit();
     editor.putBoolean(settings, readOnly);
     editor.apply();

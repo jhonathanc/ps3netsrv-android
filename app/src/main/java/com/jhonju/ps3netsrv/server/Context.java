@@ -47,7 +47,8 @@ public class Context implements Closeable {
   private Iterator<IFile> directoryEntries = Collections.<IFile>emptyList().iterator();
   private final Set<String> listedNames = new HashSet<>();
   private OutputStream writeStream;
-  private CDSectorSize cdSectorSize;
+  private CDSectorSize cdSectorSize = CDSectorSize.CD_SECTOR_2352;
+  private int cdDataOffset = 24;
 
   /**
    * Constructs a Context for a new client connection.
@@ -61,7 +62,6 @@ public class Context implements Closeable {
     this.socket = java.util.Objects.requireNonNull(socket, "socket cannot be null");
     this.contentResolver = java.util.Objects.requireNonNull(contentResolver, "contentResolver cannot be null");
     this.androidContext = java.util.Objects.requireNonNull(androidContext, "androidContext cannot be null");
-    this.cdSectorSize = CDSectorSize.CD_SECTOR_2352;
     try {
       // Mounted discs can remain idle while the PS3 uses cached data or the XMB.
       // Keep the session until the peer disconnects or the server closes it.
@@ -120,8 +120,13 @@ public class Context implements Closeable {
    * 
    * @param cdSectorSize The new sector size
    */
-  public void setCdSectorSize(CDSectorSize cdSectorSize) {
+  public void setCdSectorSize(CDSectorSize cdSectorSize, int dataOffset) {
     this.cdSectorSize = cdSectorSize;
+    this.cdDataOffset = dataOffset;
+  }
+
+  public int getCdDataOffset() {
+    return cdDataOffset;
   }
 
   /**

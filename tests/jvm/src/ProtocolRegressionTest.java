@@ -134,6 +134,44 @@ public class ProtocolRegressionTest extends TestSupport {
       SettingsService.setReadOnly(false);
     }
   }
+
+  static void cdReadsUseDetectedLayout(Path base) throws Exception {
+    byte[] cooked = new byte[17 * 2048];
+    Arrays.fill(cooked, 0, 2048, (byte) 22);
+    Arrays.fill(cooked, 2048, 4096, (byte) 71);
+    byte[] descriptor = new byte[]{1, 'C', 'D', '0', '0', '1'};
+    System.arraycopy(descriptor, 0, cooked, 16 * 2048, descriptor.length);
+    Files.write(base.resolve("cooked.iso"), cooked);
+
+    byte[] raw = new byte[17 * 2352];
+    Arrays.fill(raw, 16, 16 + 2048, (byte) 42);
+    System.arraycopy(descriptor, 0, raw, 16 * 2352 + 16, descriptor.length);
+    Files.write(base.resolve("raw.bin"), raw);
+    Files.write(base.resolve("unknown.bin"), new byte[4096]);
+
+    String cookedPath = "/cooked.iso", rawPath = "/raw.bin", unknownPath = "/unknown.bin";
+    MemorySocket socket = new MemorySocket(cookedPath + rawPath + unknownPath);
+    try (Context ctx = context(socket, base.toString())) {
+      new OpenFileCommand(ctx, (short) cookedPath.length()).executeTask();
+      socket.output.reset();
+      new ReadCD2048Command(ctx, 0, 2).executeTask();
+      check(Arrays.equals(socket.output.toByteArray(), Arrays.copyOf(cooked, 4096)),
+          "2048-byte sectors preserve the data at both sector boundaries");
+      socket.output.reset();
+      fails(EOFException.class, () -> new ReadCD2048Command(ctx, 16, 2).executeTask(),
+          "short CD critical read is fatal");
+      check(socket.output.size() == 0, "short CD critical read sends no incomplete sector");
+
+      new OpenFileCommand(ctx, (short) rawPath.length()).executeTask();
+      socket.output.reset();
+      new ReadCD2048Command(ctx, 0, 1).executeTask();
+      check(Arrays.equals(socket.output.toByteArray(), Arrays.copyOfRange(raw, 16, 16 + 2048)),
+          "2352-byte raw sectors use the detected mode 1 payload offset");
+      new OpenFileCommand(ctx, (short) unknownPath.length()).executeTask();
+      check(ctx.getCdSectorSize().cdSectorSize == 2352 && ctx.getCdDataOffset() == 24,
+          "opening an unidentified image resets the previous CD layout");
+    }
+  }
   public static void main(String[] args) throws Exception {
     byte[] packet = new byte[16]; Arrays.fill(packet, (byte)7);
     InputStream fragmented = new ByteArrayInputStream(packet) {
@@ -181,6 +219,7 @@ public class ProtocolRegressionTest extends TestSupport {
     }
     writeBlocks(base);
     readOnlyRequestsKeepFrameBoundaries(base);
+    cdReadsUseDetectedLayout(base);
     idleMountedConnection(base);
     socketFailure(base);
   }

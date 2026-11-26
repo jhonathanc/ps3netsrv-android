@@ -70,6 +70,8 @@ To ensure your games are recognized correctly, you must organize them into speci
 #### Virtual ISO (JB Folders)
 You don't need to convert your "JB format" folders (the ones with `PS3_GAME` inside) to ISO. Just place them in the `GAMES` folder. PS3NetSrv for Android will automatically present them to the PS3 as virtual ISOs.
 
+Virtual ISOs use ASCII identifiers. Names outside ASCII appear under escaped aliases. Mounting fails if two identifiers would collide or a name exceeds the ISO directory record limit.
+
 #### Multipart ISOs (Split Files)
 If you have large ISO files split into parts (e.g., to fit on FAT32), the server handles them automatically. Ensure they follow this naming convention:
 - `GameName.iso.0`

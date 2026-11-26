@@ -6,7 +6,6 @@ import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
-import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -36,7 +35,10 @@ public class VirtualIsoFile implements IFile {
 
   private static final int SECTOR_SIZE = 2048;
 
-  private static final int PATH_TABLE_ENTRY_ESTIMATE = 32;
+  private static final int MAX_DIRECTORY_COUNT = 0xffff;
+  private static final int MAX_DIRECTORY_RECORD_SIZE = 254;
+  private static final int RECORD_HEADER_SIZE = 33;
+  private static final int SYSTEM_USE_BYTES = 6;
 
   // Multi-extent support - max size per extent (~4GB, sector-aligned)
   private static final long MULTIEXTENT_PART_SIZE = 0xFFFFF800L;
@@ -414,7 +416,7 @@ public class VirtualIsoFile implements IFile {
 
     if (f.isDirectory()) {
       DirList child = new DirList();
-      child.name = name;
+      child.name = isoIdentifier(name, true);
       child.parent = dirEntry;
       allDirs.add(child);
       scanDirectory(f, child, allDirs);
@@ -437,7 +439,7 @@ public class VirtualIsoFile implements IFile {
       } else {
         // Regular single file
         FileEntry fe = new FileEntry();
-        fe.name = name;
+        fe.name = isoIdentifier(name, false);
         fe.size = f.length();
         fe.fileParts.add(f);
         fe.isMultipart = false;
@@ -525,7 +527,7 @@ public class VirtualIsoFile implements IFile {
    */
   private FileEntry createMultipartFileEntry(IFile dir, String baseName, IFile firstPart) throws IOException {
     FileEntry fe = new FileEntry();
-    fe.name = baseName;
+    fe.name = isoIdentifier(baseName, false);
     fe.isMultipart = true;
     fe.size = 0;
 
@@ -547,52 +549,48 @@ public class VirtualIsoFile implements IFile {
     return fe;
   }
 
-  private byte[] generatePathTable(List<DirList> dirs, boolean msb) {
-    ByteBuffer bb = ByteBuffer.allocate(dirs.size() * PATH_TABLE_ENTRY_ESTIMATE);
+  private static String isoIdentifier(String name, boolean directory) throws IOException {
+    StringBuilder identifier = new StringBuilder(name.length());
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c >= 0x20 && c <= 0x7e) {
+        identifier.append(Character.toUpperCase(c));
+      } else {
+        identifier.append("_U").append(Integer.toHexString(c).toUpperCase(Locale.US)).append('_');
+      }
+    }
+    int length = identifier.length() + (directory ? 0 : 2);
+    if (recordLength(length, SYSTEM_USE_BYTES) > MAX_DIRECTORY_RECORD_SIZE) {
+      throw new IOException("Name is too long for ISO 9660: " + name);
+    }
+    return identifier.toString();
+  }
+
+  private byte[] generatePathTable(List<DirList> dirs, boolean msb) throws IOException {
+    if (dirs.size() > MAX_DIRECTORY_COUNT) {
+      throw new IOException("Too many directories for the ISO 9660 path table");
+    }
+    int size = 0;
+    for (DirList dir : dirs) {
+      int length = dir == rootList ? 1 : dir.name.length();
+      size += 8 + length + (length & 1);
+    }
+    ByteBuffer bb = ByteBuffer.allocate(size);
     bb.order(msb ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
 
     for (DirList d : dirs) {
-      String name = d.name;
-      if (d == rootList)
-        name = "\0";
-      else
-        name = name.toUpperCase(java.util.Locale.US);
-
-      int len_di = name.length();
-      if (d == rootList)
-        len_di = 1;
-
-      bb.put((byte) len_di);
+      byte[] name = d == rootList ? new byte[]{0} : d.name.getBytes(StandardCharsets.US_ASCII);
+      bb.put((byte) name.length);
       bb.put((byte) 0);
       bb.putInt(d.lba);
-
-      short parentIdx = (short) d.parent.idx;
-      if (d == rootList)
-        parentIdx = 1;
-      bb.putShort(parentIdx);
-
-      if (d == rootList)
-        bb.put((byte) 0);
-      else
-        // Enforce US Locale
-        bb.put(name.toUpperCase(java.util.Locale.US).getBytes(StandardCharsets.US_ASCII));
-
-      if (len_di % 2 != 0)
-        bb.put((byte) 0);
+      bb.putShort((short) d.parent.idx);
+      bb.put(name);
+      if ((name.length & 1) != 0) bb.put((byte) 0);
     }
-    byte[] res = new byte[bb.position()];
-    bb.position(0);
-    bb.get(res);
-    return res;
+    return bb.array();
   }
 
-  private byte[] generateDirectoryContent(DirList dir, List<DirList> allDirs, int filesStartLba) {
-    ByteBuffer bb = ByteBuffer.allocate(BinaryUtils.BUFFER_SIZE);
-    bb.order(ByteOrder.LITTLE_ENDIAN);
-
-    writeDirRecord(bb, dir, ".");
-    writeDirRecord(bb, dir.parent, "..");
-
+  private byte[] generateDirectoryContent(DirList dir, List<DirList> allDirs, int filesStartLba) throws IOException {
     // ISO 9660: Strict Alphabetical Order (Files and Dirs mixed)
     // PS3 likely relies on this for binary search.
     // Previous "Files First" attempt violated this for EBOOT.BIN (E) vs DOWNLOADED
@@ -607,8 +605,28 @@ public class VirtualIsoFile implements IFile {
     allEntries.sort((o1, o2) -> {
       String n1 = (o1 instanceof FileEntry) ? ((FileEntry) o1).name : ((DirList) o1).name;
       String n2 = (o2 instanceof FileEntry) ? ((FileEntry) o2).name : ((DirList) o2).name;
-      return n1.toUpperCase(Locale.US).compareTo(n2.toUpperCase(Locale.US));
+      return n1.compareTo(n2);
     });
+
+    long length = 2L * recordLength(1, SYSTEM_USE_BYTES);
+    Set<String> identifiers = new HashSet<>();
+    for (Object entry : allEntries) {
+      boolean directory = entry instanceof DirList;
+      String name = directory ? ((DirList) entry).name : ((FileEntry) entry).name + ";1";
+      if (!identifiers.add(name)) throw new IOException("Duplicate ISO 9660 identifier: " + name);
+      int size = recordLength(name.length(), SYSTEM_USE_BYTES);
+      int records = directory ? 1 : ((FileEntry) entry).extentParts;
+      for (int i = 0; i < records; i++) {
+        int used = (int) (length % SECTOR_SIZE);
+        if (used + size > SECTOR_SIZE) length += SECTOR_SIZE - used;
+        length += size;
+      }
+    }
+    length = ((length + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE;
+    if (length > Integer.MAX_VALUE) throw new IOException("ISO 9660 directory is too large");
+    ByteBuffer bb = ByteBuffer.allocate((int) length).order(ByteOrder.LITTLE_ENDIAN);
+    writeDirRecord(bb, dir, ".");
+    writeDirRecord(bb, dir.parent, "..");
 
     for (Object o : allEntries) {
       if (o instanceof FileEntry) {
@@ -620,22 +638,7 @@ public class VirtualIsoFile implements IFile {
       }
     }
 
-    // Pad the directory content to the nearest sector boundary (2048 bytes)
-    // makeps3iso sets directory size to a multiple of 2048. PS3 likely expects
-    // this.
-    int size = bb.position();
-    int remainder = size % SECTOR_SIZE;
-    if (remainder != 0) {
-      int pad = SECTOR_SIZE - remainder;
-      for (int i = 0; i < pad; i++) {
-        bb.put((byte) 0);
-      }
-    }
-
-    byte[] res = new byte[bb.position()];
-    bb.position(0);
-    bb.get(res);
-    return res;
+    return bb.array();
   }
 
   /**
@@ -675,18 +678,20 @@ public class VirtualIsoFile implements IFile {
     return currentSectorOffset;
   }
 
+  private static int recordLength(int nameLength, int systemUseBytes) {
+    int size = RECORD_HEADER_SIZE + nameLength + systemUseBytes;
+    return size + (size & 1);
+  }
+
   private void writeDirRecord(ByteBuffer bb, DirList target, String name) {
-    writeDirRecord(bb, target, name, 6);
+    writeDirRecord(bb, target, name, SYSTEM_USE_BYTES);
   }
 
   private void writeDirRecord(ByteBuffer bb, DirList target, String name, int systemUseBytes) {
     // ISO 9660: '.' and '..' are 1 byte (0x00 and 0x01).
     int nameLen = (name.equals(".") || name.equals("..")) ? 1 : name.length();
 
-    int recordLen = 33 + nameLen + systemUseBytes;
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
+    int recordLen = recordLength(nameLen, systemUseBytes);
 
     int pos = bb.position();
     // Strict sector boundary check: if (current_offset + record_len > 2048)
@@ -720,8 +725,7 @@ public class VirtualIsoFile implements IFile {
     else if (name.equals(".."))
       bb.put((byte) 1);
     else
-      // Enforce US ASCII for consistency
-      bb.put(name.toUpperCase(java.util.Locale.US).getBytes(StandardCharsets.US_ASCII));
+      bb.put(name.getBytes(StandardCharsets.US_ASCII));
 
     // Fill remaining bytes with 0 padding
     int bytesWritten = 33 + nameLen;
@@ -745,12 +749,7 @@ public class VirtualIsoFile implements IFile {
     int nameLenWithSuffix = nameLen + 2; // +2 for ";1"
 
     // makeps3iso compatibility: +6 bytes overhead
-    int padOverhead = 6;
-    int recordLen = 33 + nameLenWithSuffix + padOverhead;
-
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
+    int recordLen = recordLength(nameLenWithSuffix, SYSTEM_USE_BYTES);
 
     int pos = bb.position();
     // Strict sector boundary check
@@ -779,7 +778,7 @@ public class VirtualIsoFile implements IFile {
 
     // Length of File Identifier includes suffix
     bb.put((byte) nameLenWithSuffix);
-    bb.put(name.toUpperCase(Locale.US).getBytes(StandardCharsets.US_ASCII));
+    bb.put(name.getBytes(StandardCharsets.US_ASCII));
     bb.put((byte) ';');
     bb.put((byte) '1');
 
@@ -800,12 +799,7 @@ public class VirtualIsoFile implements IFile {
     int nameLenWithSuffix = name.length() + 2;
 
     // makeps3iso logic (+6 byte overhead)
-    int padOverhead = 6;
-    int recordLen = 33 + nameLenWithSuffix + padOverhead;
-
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
+    int recordLen = recordLength(nameLenWithSuffix, SYSTEM_USE_BYTES);
 
     int lba = filesStartLba + f.rlba;
     long remainingSize = f.size;
@@ -840,7 +834,7 @@ public class VirtualIsoFile implements IFile {
       putBothEndianShort(bb, (short) 1);
 
       bb.put((byte) nameLenWithSuffix);
-      bb.put(name.toUpperCase(Locale.US).getBytes(StandardCharsets.US_ASCII));
+      bb.put(name.getBytes(StandardCharsets.US_ASCII));
       bb.put((byte) ';');
       bb.put((byte) '1');
 

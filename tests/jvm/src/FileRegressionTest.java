@@ -62,6 +62,8 @@ public class FileRegressionTest extends TestSupport {
           byte[] image=socket.output.toByteArray();
           check(image.length==size&&new String(image,16*2048+1,5,StandardCharsets.US_ASCII).equals("CD001"),
               "virtual mount serves a readable ISO9660 descriptor: "+path+", SAF="+saf);
+          check(image[16 * 2048 + 156] == 34 && image[16 * 2048 + 881] == 1,
+              "virtual mount writes the ECMA-119 primary descriptor layout");
           String system=new String(image,2048,12,StandardCharsets.US_ASCII);
           check(path.startsWith("/***DVD***/")?!system.equals("PlayStation3"):system.equals("PlayStation3"),
               "explicit DVD/PS3 mode is respected while plain GAMES retains detection: "+path);
@@ -100,6 +102,27 @@ public class FileRegressionTest extends TestSupport {
         }
         check(android.os.ParcelFileDescriptor.openCount==0,"failed virtual mount releases SAF descriptors");
       }
+    }
+  }
+
+  static void longVirtualNames(Path base) throws Exception {
+    Path root = directory(base, "long-names");
+    String directoryName = "a-virtual-iso-should-accept-this-long-directory-name-123456";
+    Path child = directory(root, directoryName);
+    Files.write(child.resolve("Straße.txt"), new byte[]{1});
+    Files.write(child.resolve("Strasse.txt"), new byte[]{2});
+    try (IFile source = new FileCustom(root.toFile());
+         VirtualIsoFile iso = new VirtualIsoFile(source, new android.content.Context(), false)) {
+      byte[] image = new byte[(int) iso.length()];
+      check(iso.read(image, 0) == image.length, "long and Unicode names mount without overflowing metadata");
+      ByteBuffer metadata = ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN);
+      int table = metadata.getInt(16 * 2048 + 140) * 2048;
+      int nameLength = Byte.toUnsignedInt(image[table + 10]);
+      check(nameLength == directoryName.length(), "long ISO path table identifier has the correct byte count");
+      int childLba = metadata.getInt(table + 12);
+      String directory = new String(image, childLba * 2048, 2048, StandardCharsets.US_ASCII);
+      check(directory.contains("STRA_UDF_E.TXT;1") && directory.contains("STRASSE.TXT;1"),
+          "non-ASCII ISO identifier does not collide with an existing ASCII name");
     }
   }
   public static void main(String[] args) throws Exception {
@@ -202,5 +225,6 @@ public class FileRegressionTest extends TestSupport {
     }
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     virtualDirectoryMounts(base);
+    longVirtualNames(base);
   }
 }

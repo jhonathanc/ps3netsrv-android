@@ -676,12 +676,14 @@ public class VirtualIsoFile implements IFile {
   }
 
   private void writeDirRecord(ByteBuffer bb, DirList target, String name) {
+    writeDirRecord(bb, target, name, 6);
+  }
+
+  private void writeDirRecord(ByteBuffer bb, DirList target, String name, int systemUseBytes) {
     // ISO 9660: '.' and '..' are 1 byte (0x00 and 0x01).
     int nameLen = (name.equals(".") || name.equals("..")) ? 1 : name.length();
 
-    // makeps3iso compatibility: +6 bytes overhead
-    int padOverhead = 6;
-    int recordLen = 33 + nameLen + padOverhead;
+    int recordLen = 33 + nameLen + systemUseBytes;
     if (recordLen % 2 != 0) {
       recordLen++;
     }
@@ -889,17 +891,17 @@ public class VirtualIsoFile implements IFile {
     bb.put((byte) 1);
     bb.put((byte) 0);
 
-    pad(bb, 32);
+    fill(bb, 32, ' ');
 
     byte[] volBytes = volumeName.getBytes(StandardCharsets.US_ASCII);
     bb.put(volBytes, 0, Math.min(volBytes.length, 32));
-    pad(bb, 32 - Math.min(volBytes.length, 32));
+    fill(bb, 32 - Math.min(volBytes.length, 32), ' ');
 
-    pad(bb, 8);
+    fill(bb, 8, 0);
 
     putBothEndianInt(bb, volumeSizeSectors);
 
-    pad(bb, 32);
+    fill(bb, 32, 0);
 
     putBothEndianShort(bb, (short) 1);
     putBothEndianShort(bb, (short) 1);
@@ -915,20 +917,19 @@ public class VirtualIsoFile implements IFile {
     bb.putInt(0);
     bb.order(ByteOrder.LITTLE_ENDIAN);
 
-    ByteBuffer temp = ByteBuffer.allocate(256);
-    temp.order(ByteOrder.LITTLE_ENDIAN);
-    writeDirRecord(temp, root, ".");
-    byte[] rootRecord = new byte[temp.position()];
-    temp.position(0);
-    temp.get(rootRecord);
-    bb.put(rootRecord);
-
-    pad(bb, 2048 - bb.position() + 32768);
+    // Unlike records within a directory, the root record in the descriptor has no system-use field.
+    writeDirRecord(bb, root, ".", 0);
+    fill(bb, 4 * 128 + 3 * 37, ' '); // Unspecified identifiers.
+    for (int date = 0; date < 4; date++) {
+      fill(bb, 16, '0'); // Unspecified timestamp.
+      bb.put((byte) 0); // UTC offset.
+    }
+    bb.put((byte) 1); // File structure version.
   }
 
-  private void pad(ByteBuffer bb, int count) {
+  private void fill(ByteBuffer bb, int count, int value) {
     for (int i = 0; i < count; i++)
-      bb.put((byte) 0);
+      bb.put((byte) value);
   }
 
   /**

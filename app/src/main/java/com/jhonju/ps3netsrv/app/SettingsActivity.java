@@ -157,7 +157,10 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         viewModel.getListType().observe(this,
-                type -> rgIpListType.check(type));
+                type -> {
+                    rgIpListType.check(type);
+                    updateIpControls(type);
+                });
 
         viewModel.getReadOnly().observe(this,
                 cbReadOnly::setChecked);
@@ -278,11 +281,15 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         rgIpListType.setOnCheckedChangeListener((group, checkedId) -> {
-            boolean enabled = checkedId != R.id.rbNone;
-            etIp.setEnabled(enabled);
-            btnAddIp.setEnabled(enabled);
-            etIp.setText("");
+            updateIpControls(checkedId);
         });
+    }
+
+    private void updateIpControls(int checkedId) {
+        boolean enabled = checkedId == R.id.rbAllowed || checkedId == R.id.rbBlocked;
+        etIp.setEnabled(enabled);
+        btnAddIp.setEnabled(enabled);
+        if (!enabled) etIp.setText("");
     }
 
     private void setupLanguageSpinner() {

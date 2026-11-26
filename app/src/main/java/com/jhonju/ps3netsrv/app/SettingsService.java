@@ -17,6 +17,14 @@ import java.util.Set;
 
 public class SettingsService {
   private static final String settings = "settings";
+  private static final String FILTER_MODE_KEY = "filter_mode";
+  private static final String FILTER_NONE = "none";
+  private static final String FILTER_ALLOWED = "allowed";
+  private static final String FILTER_BLOCKED = "blocked";
+  // IDs emitted by the previous APKs that persisted resource identifiers.
+  private static final int LEGACY_ALLOWED_ID = 0x7f09013e;
+  private static final int LEGACY_BLOCKED_ID = 0x7f09013f;
+  private static final int LEGACY_NONE_ID = 0x7f090140;
   private static final SharedPreferences spPort = PS3NetSrvApp.getAppContext().getSharedPreferences("PORT", 0);
   private static final SharedPreferences spFolder = PS3NetSrvApp.getAppContext().getSharedPreferences("FOLDER", 0);
   private static final SharedPreferences spFolders = PS3NetSrvApp.getAppContext().getSharedPreferences("FOLDERS", 0);
@@ -29,7 +37,6 @@ public class SettingsService {
 
   private static Integer cachedPort = null;
   private static Set<String> cachedIps = null;
-  private static Integer cachedListType = null;
   private static Integer cachedMaxConnections = null;
   private static Boolean cachedReadOnly = null;
   private static Boolean cachedLogErrors = null;
@@ -75,10 +82,34 @@ public class SettingsService {
   }
 
   public static int getListType() {
-    if (cachedListType == null) {
-      cachedListType = spListType.getInt(settings, 0);
+    String mode = spListType.getString(FILTER_MODE_KEY, null);
+    if (mode == null) {
+      int previous = spListType.getInt(settings, 0);
+      switch (previous) {
+        case LEGACY_ALLOWED_ID:
+          mode = FILTER_ALLOWED;
+          break;
+        case LEGACY_BLOCKED_ID:
+          mode = FILTER_BLOCKED;
+          break;
+        case LEGACY_NONE_ID:
+          mode = FILTER_NONE;
+          break;
+        default:
+          if (previous == R.id.rbAllowed) {
+            mode = FILTER_ALLOWED;
+          } else if (previous == R.id.rbNone || previous <= 0) {
+            mode = FILTER_NONE;
+          } else {
+            // Unknown legacy IDs previously used the blocked-list behavior.
+            mode = FILTER_BLOCKED;
+          }
+      }
+      spListType.edit().putString(FILTER_MODE_KEY, mode).apply();
     }
-    return cachedListType;
+    if (FILTER_ALLOWED.equals(mode)) return R.id.rbAllowed;
+    if (FILTER_BLOCKED.equals(mode)) return R.id.rbBlocked;
+    return R.id.rbNone;
   }
 
   public static int getMaxConnections() {
@@ -201,10 +232,13 @@ public class SettingsService {
   }
 
   public static void setListType(int listType) {
-    cachedListType = listType;
-    SharedPreferences.Editor editor = spListType.edit();
-    editor.putInt(settings, listType);
-    editor.apply();
+    String mode = FILTER_NONE;
+    if (listType == R.id.rbAllowed) {
+      mode = FILTER_ALLOWED;
+    } else if (listType == R.id.rbBlocked) {
+      mode = FILTER_BLOCKED;
+    }
+    spListType.edit().putString(FILTER_MODE_KEY, mode).apply();
   }
 
   public static void setMaxConnections(int maxConnections) {

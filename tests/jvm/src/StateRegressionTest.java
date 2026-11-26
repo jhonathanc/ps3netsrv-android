@@ -89,6 +89,21 @@ public class StateRegressionTest {
     expect("duplicate IPv4 addresses merge and incomplete addresses are rejected", SettingsService.getIps(),
         Collections.singleton("10.0.0.2"));
   }
+
+  static void filterModeMigration() {
+    android.content.Context app = PS3NetSrvApp.getAppContext();
+    app.clear();
+    expect("missing filter mode selects None", SettingsService.getListType(), com.jhonju.ps3netsrv.R.id.rbNone);
+    app.clear();
+    android.content.SharedPreferences mode = app.getSharedPreferences("LIST_TYPE", 0);
+    mode.edit().putInt("settings", 0x7f09013e).apply();
+    expect("legacy allow list migrates", SettingsService.getListType(), com.jhonju.ps3netsrv.R.id.rbAllowed);
+    expect("allow list is stored by name", mode.getString("filter_mode", ""), "allowed");
+    SettingsService.setListType(com.jhonju.ps3netsrv.R.id.rbBlocked);
+    expect("block list is stored by name", mode.getString("filter_mode", ""), "blocked");
+    expect("stable mode takes precedence over the old ID", SettingsService.getListType(),
+        com.jhonju.ps3netsrv.R.id.rbBlocked);
+  }
   static void admissionControls() throws Exception {
     Field serverField=PS3NetSrvTask.class.getDeclaredField("serverSocket");serverField.setAccessible(true);
     for(int limit:new int[]{0,3}) {
@@ -181,7 +196,7 @@ public class StateRegressionTest {
   }
 
   public static void main(String[]args) throws Exception {
-    migration();filtering();ipv4Preferences();
+    migration();filtering();ipv4Preferences();filterModeMigration();
     race();admissionControls();serverLifecycle();
   }
 }

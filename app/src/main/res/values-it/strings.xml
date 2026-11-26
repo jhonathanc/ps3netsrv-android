@@ -22,6 +22,7 @@
     <string name="rbAllowed">Consentiti</string>
     <string name="rbBlocked">Bloccati</string>
     <string name="ipAddress">Indirizzo IP:</string>
+    <string name="invalid_ip_address">Inserisci un indirizzo IPv4 completo.</string>
     <string name="add">Aggiungi</string>
     <string name="ipRemoved">"Indirizzo IP rimosso: "</string>
     <string name="folderRemoved">"Cartella rimossa: "</string>

@@ -78,6 +78,17 @@ public class StateRegressionTest {
       expect("filter "+type+" unlisted",method.invoke(task,"192.168.1.11"),type!=EListType.LIST_TYPE_ALLOWED);
     }
   }
+
+  static void ipv4Preferences() {
+    android.content.Context app = PS3NetSrvApp.getAppContext();
+    app.getSharedPreferences("IPS", 0).edit().putStringSet("settings",
+        new HashSet<>(Arrays.asList("192.168.001.010", "192.168.1", "1.2.3.256"))).apply();
+    expect("stored IPv4 addresses are canonicalized", SettingsService.getIps(),
+        Collections.singleton("192.168.1.10"));
+    SettingsService.setIps(new HashSet<>(Arrays.asList("10.0.0.002", "10.0.0.2", "1..2.3")));
+    expect("duplicate IPv4 addresses merge and incomplete addresses are rejected", SettingsService.getIps(),
+        Collections.singleton("10.0.0.2"));
+  }
   static void admissionControls() throws Exception {
     Field serverField=PS3NetSrvTask.class.getDeclaredField("serverSocket");serverField.setAccessible(true);
     for(int limit:new int[]{0,3}) {
@@ -170,7 +181,7 @@ public class StateRegressionTest {
   }
 
   public static void main(String[]args) throws Exception {
-    migration();filtering();
+    migration();filtering();ipv4Preferences();
     race();admissionControls();serverLifecycle();
   }
 }

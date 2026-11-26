@@ -22,6 +22,7 @@
     <string name="rbAllowed">Diidini</string>
     <string name="rbBlocked">Diblokir</string>
     <string name="ipAddress">Alamat IP:</string>
+    <string name="invalid_ip_address">Lebokna alamat IPv4 sing lengkap.</string>
     <string name="add">Tambah</string>
     <string name="ipRemoved">"IP sing dibusak: "</string>
     <string name="folderRemoved">"Folder sing dibusak: "</string>

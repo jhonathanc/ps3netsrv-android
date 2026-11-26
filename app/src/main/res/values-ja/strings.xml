@@ -26,6 +26,7 @@
     <string name="rbAllowed">許可さったん</string>
     <string name="rbBlocked">ブロックさったん</string>
     <string name="ipAddress">IPアドレス：</string>
+    <string name="invalid_ip_address">IPv4アドレスをすびてぃ入力しみそーり。</string>
     <string name="add">追加</string>
     <string name="ipRemoved">削除さったるIP： </string>
     <string name="folderRemoved">"削除さったるフォルダー： "</string>

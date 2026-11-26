@@ -45,9 +45,33 @@ public class SettingsService {
 
   public static Set<String> getIps() {
     if (cachedIps == null) {
-      cachedIps = spIps.getStringSet(settings, new HashSet<>());
+      cachedIps = normalizeIps(spIps.getStringSet(settings, new HashSet<>()));
     }
-    return cachedIps;
+    return new HashSet<>(cachedIps);
+  }
+
+  public static String normalizeIpv4(String address) {
+    if (address == null) return null;
+    String[] octets = address.trim().split("\\.", -1);
+    if (octets.length != 4) return null;
+    StringBuilder normalized = new StringBuilder();
+    for (String octet : octets) {
+      if (!octet.matches("[0-9]{1,3}")) return null;
+      int value = Integer.parseInt(octet);
+      if (value > 255) return null;
+      if (normalized.length() > 0) normalized.append('.');
+      normalized.append(value);
+    }
+    return normalized.toString();
+  }
+
+  private static Set<String> normalizeIps(Set<String> addresses) {
+    Set<String> normalized = new HashSet<>();
+    for (String address : addresses) {
+      String ip = normalizeIpv4(address);
+      if (ip != null) normalized.add(ip);
+    }
+    return normalized;
   }
 
   public static int getListType() {
@@ -170,9 +194,9 @@ public class SettingsService {
   }
 
   public static void setIps(Set<String> ips) {
-    cachedIps = new HashSet<>(ips);
+    cachedIps = normalizeIps(ips);
     SharedPreferences.Editor editor = spIps.edit();
-    editor.putStringSet(settings, ips);
+    editor.putStringSet(settings, cachedIps);
     editor.apply();
   }
 

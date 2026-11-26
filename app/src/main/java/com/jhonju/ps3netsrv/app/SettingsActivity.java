@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.text.InputFilter;
 import android.util.Log;
 import android.view.View;
 import android.widget.*;
@@ -270,30 +269,11 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void setupIpControls() {
-
-        etIp.setFilters(new InputFilter[]{(source, start, end, dest, dstart, dend) -> {
-            if (end > start) {
-                String result = dest.subSequence(0, dstart)
-                        + source.toString()
-                        + dest.subSequence(dend, dest.length());
-
-                if (!result.matches("^\\d{0,3}(\\.\\d{0,3}){0,3}$"))
-                    return "";
-
-                String[] parts = result.split("\\.");
-                for (String part : parts) {
-                    if (!part.isEmpty() && Integer.parseInt(part) > 255)
-                        return "";
-                }
-            }
-            return null;
-        }});
-
         btnAddIp.setOnClickListener(v -> {
-            String newIp = etIp.getText().toString();
-            if (!newIp.isEmpty()) {
-                viewModel.addIp(newIp);
+            if (viewModel.addIp(etIp.getText().toString())) {
                 etIp.setText("");
+            } else {
+                etIp.setError(getString(R.string.invalid_ip_address));
             }
         });
 

@@ -71,14 +71,17 @@ public class SettingsViewModel extends ViewModel {
     return logCommands;
   }
 
-  public void addIp(String ip) {
-    if (ip == null || ip.isEmpty())
-      return;
+  public boolean addIp(String input) {
+    String ip = SettingsService.normalizeIpv4(input);
+    if (ip == null) return false;
     List<String> current = ips.getValue();
     if (current == null)
       current = new ArrayList<>();
-    current.add(ip);
-    ips.setValue(current);
+    if (!current.contains(ip)) {
+      current.add(ip);
+      ips.setValue(current);
+    }
+    return true;
   }
 
   public void removeIp(int index) {

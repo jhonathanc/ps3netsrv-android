@@ -24,6 +24,7 @@
     <string name="rbAllowed">Permitidos</string>
     <string name="rbBlocked">Bloqueados</string>
     <string name="ipAddress">Endereço IP:</string>
+    <string name="invalid_ip_address">Informe um endereço IPv4 completo.</string>
     <string name="add">Adicionar</string>
     <string name="ipRemoved">"IP removido: "</string>
     <string name="folderRemoved">"Pasta removida: "</string>

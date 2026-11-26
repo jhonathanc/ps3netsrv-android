@@ -1,6 +1,7 @@
 apply plugin: 'com.android.application'
 
 android {
+    namespace 'com.jhonju.ps3netsrv'
     compileSdkVersion 34
 
     defaultConfig {
@@ -40,7 +41,6 @@ android {
 }
 
 dependencies {
-    // 2.0.4 supports the existing AGP 7.4.x; 2.1.x requires AGP 8+.
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
     implementation 'androidx.multidex:multidex:2.0.1'
     implementation fileTree(dir: "libs", include: ["*.jar"])

@@ -1,14 +1,13 @@
 # Android API 14 and desugaring
 
 The app keeps `minSdkVersion 14` and Java 8 source/bytecode compatibility.
-Build it with JDK 11 (JDK 17 also works with Gradle 7.6). The Gradle wrapper
-and Android Gradle Plugin remain at 7.6 and 7.4.2.
+Build it with JDK 17 or 21. The project uses Gradle 8.7 and Android Gradle Plugin
+8.5.2 with Android SDK 34.
 
 ## Build configuration
 
 `app/build.gradle` enables core library desugaring with
-`com.android.tools:desugar_jdk_libs:2.0.4`. This is compatible with AGP 7.4.x;
-the 2.1.x library requires AGP 8 or newer. The standard configuration supplies
+`com.android.tools:desugar_jdk_libs:2.0.4`. The standard configuration supplies
 the collection APIs used here, including `List.sort`, `Map.computeIfAbsent`
 and comparator factories/composition. Language desugaring already supports
 lambdas, method references, default interface methods and try-with-resources.

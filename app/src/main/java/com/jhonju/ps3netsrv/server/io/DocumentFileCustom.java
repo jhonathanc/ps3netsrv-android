@@ -392,6 +392,12 @@ public class DocumentFileCustom implements IFile {
   }
 
   @Override
+  public IFile openReadHandle() {
+    return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), storageLength(),
+        isDirectory());
+  }
+
+  @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
     if (closed) throw new IOException("File is closed");
     if (!isInitialized)

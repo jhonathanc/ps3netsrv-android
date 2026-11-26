@@ -21,6 +21,10 @@ public interface IFile extends Closeable {
     String getName();
     String[] list();
     IFile findFile(String fileName) throws IOException;
+    /** Returns a read handle independent of this metadata object when the storage supports it. */
+    default IFile openReadHandle() throws IOException {
+        return this;
+    }
     default int read(byte[] buffer, long position) throws IOException {
         return read(buffer, 0, buffer.length, position);
     }

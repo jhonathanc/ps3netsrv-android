@@ -125,6 +125,39 @@ public class FileRegressionTest extends TestSupport {
           "non-ASCII ISO identifier does not collide with an existing ASCII name");
     }
   }
+
+  static void virtualIsoReadHandles(Path base) throws Exception {
+    Path root = directory(base, "virtual-saf-read-handles");
+    Path nested = directory(root, "nested");
+    for (int i = 0; i < 24; i++) {
+      Files.write(root.resolve(String.format(Locale.US, "part%02d.bin", i)), new byte[]{(byte) i});
+    }
+    Files.write(nested.resolve("joined.bin.66600"), new byte[]{41, 42});
+    Files.write(nested.resolve("joined.bin.66601"), new byte[]{43});
+    int previousSdk = android.os.Build.VERSION.SDK_INT;
+    android.os.Build.VERSION.SDK_INT = 21;
+    try (IFile source = document(root);
+         VirtualIsoFile iso = new VirtualIsoFile(source, new android.content.Context(), false)) {
+      check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO scans without opening payload handles");
+      List<?> entries = (List<?>) field(iso, "allFiles");
+      byte[] one = new byte[1];
+      long firstOffset = (Long) field(entries.get(0), "startOffset");
+      for (int i = 0; i < 24; i++) {
+        long offset = (Long) field(entries.get(i), "startOffset");
+        if (iso.read(one, offset) != 1 || one[0] != i || android.os.ParcelFileDescriptor.openCount > 8) {
+          throw new AssertionError("invalid payload or too many open virtual ISO files: " + i);
+        }
+      }
+      check(iso.read(one, firstOffset) == 1 && one[0] == 0, "evicted virtual ISO files can be reopened");
+      byte[] joined = new byte[3];
+      long joinedOffset = (Long) field(entries.get(24), "startOffset");
+      check(iso.read(joined, joinedOffset) == 3 && Arrays.equals(joined, new byte[]{41, 42, 43}),
+          "virtual ISO assembles split files in nested SAF directories");
+    } finally {
+      android.os.Build.VERSION.SDK_INT = previousSdk;
+    }
+    check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO closes every cached payload handle");
+  }
   public static void main(String[] args) throws Exception {
     Path base=Files.createTempDirectory(Paths.get(args[0]),"files-");
     Path first=directory(base,"first"),second=directory(base,"first-backup");
@@ -226,5 +259,6 @@ public class FileRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     virtualDirectoryMounts(base);
     longVirtualNames(base);
+    virtualIsoReadHandles(base);
   }
 }

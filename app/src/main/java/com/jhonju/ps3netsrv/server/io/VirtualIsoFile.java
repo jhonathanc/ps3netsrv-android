@@ -6,6 +6,7 @@ import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
+import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -17,6 +18,8 @@ import java.util.Calendar;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +37,7 @@ import java.util.TimeZone;
 public class VirtualIsoFile implements IFile {
 
   private static final int SECTOR_SIZE = 2048;
+  private static final int OPEN_FILE_CACHE_SIZE = 8;
 
   private static final int MAX_DIRECTORY_COUNT = 0xffff;
   private static final int MAX_DIRECTORY_RECORD_SIZE = 254;
@@ -67,8 +71,8 @@ public class VirtualIsoFile implements IFile {
   private DirList rootList;
   private List<FileEntry> allFiles;
 
-  // Lock object for thread-safe access to fsBuf
-  private final Object fsBufLock = new Object();
+  private final List<IFile> sources = new ArrayList<>();
+  private final Map<IFile, IFile> openFiles = new LinkedHashMap<>(OPEN_FILE_CACHE_SIZE, 0.75f, true);
 
   /**
    * Represents a mapped file within the virtual ISO filesystem.
@@ -138,7 +142,13 @@ public class VirtualIsoFile implements IFile {
     } else {
       this.volumeName = rootDir.getName() != null ? rootDir.getName().toUpperCase(Locale.US) : "DVDVIDEO";
     }
-    build(scanRoot);
+    if (scanRoot != rootDir) sources.add(scanRoot);
+    try {
+      build(scanRoot);
+    } catch (IOException | RuntimeException | Error e) {
+      close();
+      throw e;
+    }
   }
 
   private void build(IFile scanRoot) throws IOException {
@@ -396,21 +406,29 @@ public class VirtualIsoFile implements IFile {
 
     IFile[] files = dir.listFiles();
     if (files == null) {
-      return;
+      throw new IOException("Could not list the mounted directory");
     }
 
-    Arrays.sort(files, FILE_ORDER);
+    scanEntries(Arrays.asList(files), dirEntry, allDirs);
+  }
 
-    // Track multipart base names to avoid duplicates
-    Set<String> processedMultiparts = new HashSet<>();
-
-    for (IFile f : files) {
-      processFile(f, f.getName(), dir, dirEntry, allDirs, processedMultiparts);
+  private void scanEntries(List<IFile> files, DirList dirEntry, List<DirList> allDirs) throws IOException {
+    sources.addAll(files);
+    files.sort(FILE_ORDER);
+    Map<String, IFile> siblings = new HashMap<>();
+    for (IFile file : files) {
+      String name = file.getName();
+      if (name != null && siblings.put(name, file) != null) {
+        throw new IOException("Multiple entries named " + name + " in the mounted directory");
+      }
+    }
+    for (IFile file : files) {
+      processFile(file, file.getName(), dirEntry, allDirs, siblings);
     }
   }
 
-  private void processFile(IFile f, String name, IFile dir, DirList dirEntry, List<DirList> allDirs,
-      Set<String> processedMultiparts) throws IOException {
+  private void processFile(IFile f, String name, DirList dirEntry, List<DirList> allDirs,
+      Map<String, IFile> siblings) throws IOException {
     if (name == null)
       return;
 
@@ -430,11 +448,7 @@ public class VirtualIsoFile implements IFile {
 
         // This is the first part (.66600), process the whole set
         String baseName = name.substring(0, name.length() - 6); // Remove ".66600"
-        if (!processedMultiparts.add(baseName)) {
-          return;
-        }
-
-        FileEntry fe = createMultipartFileEntry(dir, baseName, f);
+        FileEntry fe = createMultipartFileEntry(siblings, baseName, f);
         dirEntry.files.add(fe);
       } else {
         // Regular single file
@@ -489,11 +503,7 @@ public class VirtualIsoFile implements IFile {
         if (!documents.isEmpty()) throw new IOException("Mounted directory changed during listing");
       }
 
-      filesList.sort(FILE_ORDER);
-      Set<String> processedMultiparts = new HashSet<>();
-      for (IFile child : filesList) {
-        processFile(child, child.getName(), dir, dirEntry, allDirs, processedMultiparts);
-      }
+      scanEntries(filesList, dirEntry, allDirs);
     } catch (RuntimeException e) {
       throw new IOException("Could not read mounted directory", e);
     } finally {
@@ -525,7 +535,8 @@ public class VirtualIsoFile implements IFile {
    * Create a FileEntry for multipart files, merging all parts (.66600, .66601,
    * etc.)
    */
-  private FileEntry createMultipartFileEntry(IFile dir, String baseName, IFile firstPart) throws IOException {
+  private FileEntry createMultipartFileEntry(Map<String, IFile> siblings, String baseName, IFile firstPart)
+      throws IOException {
     FileEntry fe = new FileEntry();
     fe.name = isoIdentifier(baseName, false);
     fe.isMultipart = true;
@@ -538,8 +549,8 @@ public class VirtualIsoFile implements IFile {
     // Find and add subsequent parts
     for (int i = 1; i < 100; i++) {
       String partName = baseName + String.format(Locale.US, ".666%02d", i);
-      IFile part = dir.findFile(partName);
-      if (part == null || !part.exists() || !part.isFile()) {
+      IFile part = siblings.get(partName);
+      if (part == null || !part.isFile()) {
         break;
       }
       fe.fileParts.add(part);
@@ -1007,7 +1018,8 @@ public class VirtualIsoFile implements IFile {
   }
 
   @Override
-  public int read(byte[] buffer, int offset, int length, long position) throws IOException {
+  public synchronized int read(byte[] buffer, int offset, int length, long position) throws IOException {
+    if (fsBuf == null) throw new IOException("Virtual ISO is closed");
     long remaining = length;
     int r = 0;
     int bufOffset = offset;
@@ -1015,18 +1027,15 @@ public class VirtualIsoFile implements IFile {
     if (position >= totalSize)
       return 0;
 
-    // 1. Read from metadata buffer (thread-safe)
+    // 1. Read from the metadata buffer.
     if (position < fsBufSize) {
       int toRead = (int) Math.min(fsBufSize - position, remaining);
       // Safety check
       if (position + toRead > fsBuf.capacity())
         toRead = fsBuf.capacity() - (int) position;
 
-      // Thread-safe read using synchronization
-      synchronized (fsBufLock) {
-        fsBuf.position((int) position);
-        fsBuf.get(buffer, bufOffset, toRead);
-      }
+      fsBuf.position((int) position);
+      fsBuf.get(buffer, bufOffset, toRead);
 
       remaining -= toRead;
       r += toRead;
@@ -1062,7 +1071,7 @@ public class VirtualIsoFile implements IFile {
           readCount = readFromMultipartFile(f, offsetInFile, buffer, bufOffset, toRead);
         } else {
           // Single file - read directly using zero-copy
-          readCount = f.fileParts.get(0).read(buffer, bufOffset, toRead, offsetInFile);
+          readCount = readHandle(f.fileParts.get(0)).read(buffer, bufOffset, toRead, offsetInFile);
         }
 
         if (readCount > 0) {
@@ -1113,7 +1122,7 @@ public class VirtualIsoFile implements IFile {
         int bytesToReadFromPart = (int) Math.min(partEndOffset - currentOffset, remainingToRead);
 
         // Direct zero-copy read
-        int readCount = part.read(buffer, currentBufOffset, bytesToReadFromPart, offsetInPart);
+        int readCount = readHandle(part).read(buffer, currentBufOffset, bytesToReadFromPart, offsetInPart);
 
         if (readCount > 0) {
           totalRead += readCount;
@@ -1131,26 +1140,35 @@ public class VirtualIsoFile implements IFile {
     return totalRead;
   }
 
-  @Override
-  public void close() throws IOException {
-    synchronized (fsBufLock) {
-      fsBuf = null;
+  private IFile readHandle(IFile source) throws IOException {
+    IFile opened = openFiles.get(source);
+    if (opened != null) return opened;
+    if (openFiles.size() == OPEN_FILE_CACHE_SIZE) {
+      Iterator<IFile> handles = openFiles.values().iterator();
+      IFile oldest = handles.next();
+      handles.remove();
+      closeFile(oldest);
     }
+    opened = source.openReadHandle();
+    if (opened != source) openFiles.put(source, opened);
+    return opened;
+  }
 
-    // Close all nested file handles to prevent resource leaks
-    if (allFiles != null) {
-      for (FileEntry f : allFiles) {
-        if (f.fileParts != null) {
-          for (IFile part : f.fileParts) {
-            try {
-              part.close();
-            } catch (IOException e) {
-              // Log but continue closing other files
-            }
-          }
-        }
-      }
-      allFiles = null;
+  @Override
+  public synchronized void close() {
+    for (IFile opened : openFiles.values()) closeFile(opened);
+    openFiles.clear();
+    for (IFile source : sources) closeFile(source);
+    sources.clear();
+    fsBuf = null;
+    allFiles = null;
+  }
+
+  private static void closeFile(IFile file) {
+    try {
+      file.close();
+    } catch (IOException e) {
+      FileLogger.logWarning("Could not close virtual ISO source", e);
     }
   }
 

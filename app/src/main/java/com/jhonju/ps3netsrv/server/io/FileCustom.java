@@ -305,6 +305,11 @@ public class FileCustom implements IFile {
   }
 
   @Override
+  public IFile openReadHandle() throws IOException {
+    return new FileCustom(file, true, treeRoot);
+  }
+
+  @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
     if (closed) throw new IOException("File is closed");
     if (!openContent) {

@@ -190,7 +190,7 @@ public class PS3NetService extends Service {
         : idListType == R.id.rbAllowed ? EListType.LIST_TYPE_ALLOWED : EListType.LIST_TYPE_BLOCKED;
     PS3NetSrvTask next = new PS3NetSrvTask(configuration.port, configuration.folders,
         SettingsService.getMaxConnections(), SettingsService.getIps(), listType, exceptionHandler,
-        getContentResolver(), getApplicationContext(), address -> address.isLoopbackAddress()
+        getContentResolver(), PS3NetSrvApp.getAppContext(), address -> address.isLoopbackAddress()
             || NetworkUtils.getLocalAddresses(this).contains(address));
     task = next;
     next.setOnStarted(() -> mainHandler.post(() -> {

@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.util.Arrays;
 import java.util.Locale;
@@ -354,6 +355,18 @@ public class FileCustom implements IFile {
         FileLogger.logWarning("Error closing partially opened file", e);
       }
     }
+  }
+
+  @Override
+  public OutputStream openForWrite(String name) throws IOException {
+    IFile.requireChildName(name);
+    if (!file.isDirectory()) throw new IOException("Write destination is not a directory");
+    File parent = file.getCanonicalFile();
+    File child = new File(parent, name);
+    if (!child.getCanonicalFile().equals(child) || (child.exists() && !child.isFile())) {
+      throw new IOException("Write destination is not a regular child file");
+    }
+    return new FileOutputStream(child);
   }
 
   @Override

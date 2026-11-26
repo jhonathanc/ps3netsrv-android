@@ -462,6 +462,20 @@ public class DocumentFileCustom implements IFile {
   }
 
   @Override
+  public OutputStream openForWrite(String name) throws IOException {
+    IFile.requireChildName(name);
+    if (!isDirectory()) throw new IOException("Write destination is not a directory");
+    DocumentFile child = documentFile.findFile(name);
+    if (child == null) child = documentFile.createFile("application/octet-stream", name);
+    if (child == null || !child.isFile() || !name.equals(child.getName())) {
+      throw new IOException(androidContext.getString(R.string.error_file_not_writable));
+    }
+    OutputStream output = contentResolver.openOutputStream(child.getUri(), "wt");
+    if (output == null) throw new IOException(androidContext.getString(R.string.error_open_output_stream));
+    return output;
+  }
+
+  @Override
   public void write(byte[] buffer) throws IOException {
     if (documentFile != null && documentFile.isFile()) {
       try (OutputStream os = contentResolver.openOutputStream(documentFile.getUri())) {

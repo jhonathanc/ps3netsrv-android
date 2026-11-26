@@ -2,6 +2,7 @@ package com.jhonju.ps3netsrv.server.io;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.OutputStream;
 
 public interface IFile extends Closeable {
     boolean exists();
@@ -18,6 +19,15 @@ public interface IFile extends Closeable {
         return read(buffer, 0, buffer.length, position);
     }
     int read(byte[] buffer, int offset, int length, long position) throws IOException;
+    default OutputStream openForWrite(String name) throws IOException {
+        throw new IOException("Directory does not support writing");
+    }
+    static void requireChildName(String name) throws IOException {
+        if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name)
+                || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) {
+            throw new IOException("Invalid child name");
+        }
+    }
     void write(byte[] buffer) throws IOException;
     boolean createDirectory(String name);
     boolean createFile(String name);

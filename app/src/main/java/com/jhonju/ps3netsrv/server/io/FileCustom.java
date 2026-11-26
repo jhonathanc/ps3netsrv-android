@@ -52,6 +52,10 @@ public class FileCustom implements IFile {
     this(file, true);
   }
 
+  public static FileCustom openMetadata(File file) throws IOException {
+    return new FileCustom(file, false);
+  }
+
   // Directory entries expose metadata without keeping every file descriptor open.
   private FileCustom(File file, boolean openContent) throws IOException {
     this.file = file;

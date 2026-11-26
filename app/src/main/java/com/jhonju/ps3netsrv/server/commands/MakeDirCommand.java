@@ -15,12 +15,12 @@ public class MakeDirCommand extends FileCommand {
 
   @Override
   public void executeTask() throws PS3NetSrvException, IOException {
+    String path = receivePath();
     if (ctx.isReadOnly()) {
       send(ERROR_CODE_BYTEARRAY);
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_make_dir_readonly));
     }
 
-    String path = receivePath();
     boolean success = false;
     synchronized (MUTATION_LOCK) {
       try (IFile parent = path.isEmpty() ? null : resolveFirstPath(path, true)) {

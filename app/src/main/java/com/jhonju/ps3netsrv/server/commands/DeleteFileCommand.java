@@ -18,11 +18,11 @@ public class DeleteFileCommand extends FileCommand {
 
   @Override
   public void executeTask() throws PS3NetSrvException, IOException {
+    String path = receivePath();
     if (ctx.isReadOnly()) {
       send(ERROR_CODE_BYTEARRAY);
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_delete_file_readonly));
     }
-    String path = receivePath();
     if (path.isEmpty()) {
       send(ERROR_CODE_BYTEARRAY);
       return;

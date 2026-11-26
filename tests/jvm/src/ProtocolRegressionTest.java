@@ -3,9 +3,11 @@ import java.net.*;
 import java.nio.*;
 import java.nio.file.*;
 import java.util.*;
+import com.jhonju.ps3netsrv.app.SettingsService;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.ContextHandler;
 import com.jhonju.ps3netsrv.server.commands.*;
+import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.*;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 
@@ -81,7 +83,7 @@ public class ProtocolRegressionTest extends TestSupport {
   }
 
   static void writeBlocks(Path base) throws Exception {
-    com.jhonju.ps3netsrv.app.SettingsService.setReadOnly(false);
+    SettingsService.setReadOnly(false);
     Path destination = Files.write(base.resolve("write.bin"), new byte[]{1, 2, 3, 4, 5});
     byte[] request = new byte[]{'/', 'w', 'r', 'i', 't', 'e', '.', 'b', 'i', 'n', 9, 8, 7, 6, 5};
     MemorySocket socket = new MemorySocket(request);
@@ -102,6 +104,34 @@ public class ProtocolRegressionTest extends TestSupport {
       new WriteFileCommand(ctx, 2).executeTask();
       check(ByteBuffer.wrap(noDestination.output.toByteArray()).getInt() == -1,
           "write without a created destination returns an error");
+    }
+  }
+
+  static void readOnlyRequestsKeepFrameBoundaries(Path base) throws Exception {
+    SettingsService.setReadOnly(true);
+    String path = "/small.bin";
+    String newDirectory = "/new-dir";
+    MemorySocket socket = new MemorySocket(newDirectory + path + path + "AB" + path);
+    try (Context ctx = context(socket, base.toString())) {
+      fails(PS3NetSrvException.class,
+          () -> new MakeDirCommand(ctx, (short) newDirectory.length()).executeTask(),
+          "read-only MKDIR consumes its path");
+      fails(PS3NetSrvException.class,
+          () -> new DeleteFileCommand(ctx, (short) path.length(), false).executeTask(),
+          "read-only DELETE_FILE consumes its path");
+      fails(PS3NetSrvException.class,
+          () -> new CreateFileCommand(ctx, (short) path.length()).executeTask(),
+          "read-only CREATE_FILE consumes its path");
+      fails(PS3NetSrvException.class, () -> new WriteFileCommand(ctx, 2).executeTask(),
+          "read-only WRITE_FILE consumes its data");
+      socket.output.reset();
+      new StatFileCommand(ctx, (short) path.length()).executeTask();
+      check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == 3
+          && !Files.exists(base.resolve("new-dir"))
+          && Arrays.equals(Files.readAllBytes(base.resolve("small.bin")), new byte[]{1, 2, 3}),
+          "read-only mutations leave the following STAT_FILE usable and data unchanged");
+    } finally {
+      SettingsService.setReadOnly(false);
     }
   }
   public static void main(String[] args) throws Exception {
@@ -150,6 +180,7 @@ public class ProtocolRegressionTest extends TestSupport {
       check(Arrays.equals(socket.output.toByteArray(), large), "critical streaming above 4 MiB tolerates short reads");
     }
     writeBlocks(base);
+    readOnlyRequestsKeepFrameBoundaries(base);
     idleMountedConnection(base);
     socketFailure(base);
   }

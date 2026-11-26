@@ -3,10 +3,10 @@ package com.jhonju.ps3netsrv.server.io;
 import android.os.Build;
 
 import androidx.annotation.RequiresApi;
+import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
-import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -452,22 +452,12 @@ public class VirtualIsoFile implements IFile {
   @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
   private void scanDirectoryOptimized(DocumentFileCustom dir, DirList dirEntry, List<DirList> allDirs)
       throws IOException {
-    // We assume dir.documentFile is a TreeDocumentFile
     android.net.Uri currentUri = dir.documentFile.getUri();
     String dirDocId = android.provider.DocumentsContract.getDocumentId(currentUri);
 
-    if (!visitedDocIds.add(dirDocId)) {
-      return;
-    }
+    if (!visitedDocIds.add(dirDocId)) throw new IOException("Cycle in the mounted document tree");
 
     android.content.ContentResolver resolver = context.getContentResolver();
-
-    // Use the current URI as the tree base.
-    // DocumentFile.listFiles() uses its own mUri as the treeUri argument.
-    android.net.Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
-        currentUri,
-        dirDocId);
-
     List<IFile> filesList = new ArrayList<>();
 
     String[] projection = new String[] {
@@ -477,48 +467,35 @@ public class VirtualIsoFile implements IFile {
         android.provider.DocumentsContract.Document.COLUMN_SIZE
     };
 
-    try (android.database.Cursor c = resolver.query(childrenUri, projection, null, null, null)) {
-      if (c != null) {
-        while (c.moveToNext()) {
-          String docId = c.getString(0);
-          String name = c.getString(1);
-          String mimeType = c.getString(2);
-          long size = c.getLong(3);
-
-          if (docId == null || name == null)
-            continue;
-
-          boolean isDir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mimeType);
-
-          // Construct child URI using the CURRENT URI as tree base.
-          // This ensures we stay within the same tree structure.
-          android.net.Uri docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(currentUri, docId);
-
-          androidx.documentfile.provider.DocumentFile docFile;
-          // Use fromSingleUri even for directories because we are manually traversing
-          // them anyway.
-          // fromTreeUri seems to act weirdly with nested tree URIs, resetting them to
-          // root.
-          docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, docUri);
-
-          if (docFile != null) {
-            // Use lazy constructor to avoid I/O
-            filesList.add(new DocumentFileCustom(docFile, resolver, context, name, size, isDir));
-          }
-        }
+    try {
+      // Keep the TreeDocumentFile handles so nested folders and split files retain their parent.
+      Map<String, DocumentFile> documents = new HashMap<>();
+      for (DocumentFile child : dir.documentFile.listFiles()) {
+        documents.put(android.provider.DocumentsContract.getDocumentId(child.getUri()), child);
       }
-    } catch (Exception e) {
-      FileLogger.logError("Error in scanDirectoryOptimized", e);
-    }
+      try (android.database.Cursor cursor = dir.queryChildren(projection)) {
+        DocumentFileCustom.requireCompleteChildren(cursor);
+        while (cursor.moveToNext()) {
+          DocumentFile child = documents.remove(cursor.getString(0));
+          String name = cursor.getString(1);
+          if (child == null || name == null) {
+            throw new IOException("Could not match document metadata in the mounted directory");
+          }
+          boolean directory = android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+          filesList.add(new DocumentFileCustom(child, resolver, context, name, cursor.getLong(3), directory));
+        }
+        if (!documents.isEmpty()) throw new IOException("Mounted directory changed during listing");
+      }
 
-    // Sort files
-    filesList.sort(FILE_ORDER);
-
-    // Track multipart base names
-    Set<String> processedMultiparts = new HashSet<>();
-
-    for (IFile f : filesList) {
-      processFile(f, f.getName(), dir, dirEntry, allDirs, processedMultiparts);
+      filesList.sort(FILE_ORDER);
+      Set<String> processedMultiparts = new HashSet<>();
+      for (IFile child : filesList) {
+        processFile(child, child.getName(), dir, dirEntry, allDirs, processedMultiparts);
+      }
+    } catch (RuntimeException e) {
+      throw new IOException("Could not read mounted directory", e);
+    } finally {
+      visitedDocIds.remove(dirDocId);
     }
   }
 

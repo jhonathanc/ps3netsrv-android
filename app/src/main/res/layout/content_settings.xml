@@ -107,13 +107,12 @@
                 android:text="@string/add"/>
         </LinearLayout>
 
-        <ListView
-            android:id="@+id/lvFolders"
+        <LinearLayout
+            android:id="@+id/folderRows"
             android:layout_width="match_parent"
-            android:layout_height="120dp"
+            android:layout_height="wrap_content"
             android:background="@color/colorSurface"
-            app:elevation="2dp"
-            android:nestedScrollingEnabled="false"
+            android:orientation="vertical"
             android:layout_marginBottom="16dp"/>
 
         <!-- Security Section -->
@@ -235,13 +234,12 @@
                 android:text="@string/add"/>
         </LinearLayout>
 
-        <ListView
-            android:id="@+id/lvIps"
+        <LinearLayout
+            android:id="@+id/ipRows"
             android:layout_width="match_parent"
-            android:layout_height="100dp"
+            android:layout_height="wrap_content"
             android:background="@color/colorSurface"
-            app:elevation="2dp"
-            android:nestedScrollingEnabled="false"
+            android:orientation="vertical"
             android:layout_marginBottom="24dp"/>
 
         <Button

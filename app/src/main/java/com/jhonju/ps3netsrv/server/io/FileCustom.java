@@ -20,13 +20,16 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import javax.crypto.spec.SecretKeySpec;
 
 public class FileCustom implements IFile {
 
   private final File file;
+  private final File treeRoot;
   private final boolean openContent;
   private FileCustom openedFile;
   private boolean closed;
@@ -56,10 +59,22 @@ public class FileCustom implements IFile {
     return new FileCustom(file, false);
   }
 
+  /** An independent wrapper whose descendants stay inside this directory. */
+  public FileCustom scopedToTree() throws IOException {
+    File root = file.getCanonicalFile();
+    return new FileCustom(root, false, root);
+  }
+
   // Directory entries expose metadata without keeping every file descriptor open.
   private FileCustom(File file, boolean openContent) throws IOException {
+    this(file, openContent, null);
+  }
+
+  private FileCustom(File file, boolean openContent, File treeRoot) throws IOException {
     this.file = file;
+    this.treeRoot = treeRoot;
     this.openContent = openContent;
+    if (openContent && !isTreePath(file)) throw new IOException("File is outside the mounted directory");
     byte[] encryptionKey = null;
     EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
     RandomAccessFile randomAccessFile = null;
@@ -94,7 +109,7 @@ public class FileCustom implements IFile {
 
           for (int i = 1; i < MAX_ISO_PARTS; i++) {
             File partFile = new File(baseIsoPath + i);
-            if (!partFile.exists() || !partFile.isFile())
+            if (!isTreePath(partFile) || !partFile.isFile())
               break;
             multiParts[i] = new RandomAccessFile(partFile, READ_ONLY_MODE);
             multiTotalSize += partFile.length();
@@ -164,19 +179,19 @@ public class FileCustom implements IFile {
     }
   }
 
-  private static byte[] getRedumpKey(File parent, String path, String fileName) throws IOException {
+  private byte[] getRedumpKey(File parent, String path, String fileName) throws IOException {
     byte[] decryptionKey = null;
     if (parent != null && parent.getName().equalsIgnoreCase(PS3ISO_FOLDER_NAME)) {
       int pos = path.lastIndexOf(DOT_STR);
       if (pos >= 0 && path.substring(pos).equalsIgnoreCase(ISO_EXTENSION)) {
         File decryptionKeyFile = new File(path.substring(0, pos) + DKEY_EXT);
-        if (!decryptionKeyFile.exists() || decryptionKeyFile.isDirectory()) {
+        if (!isTreePath(decryptionKeyFile) || !decryptionKeyFile.isFile()) {
           File redKeyFolder = new File(parent.getParentFile(), REDKEY_FOLDER_NAME);
-          if (redKeyFolder.exists() && redKeyFolder.isDirectory()) {
+          if (isTreePath(redKeyFolder) && redKeyFolder.isDirectory()) {
             decryptionKeyFile = new File(redKeyFolder, fileName.substring(0, fileName.lastIndexOf(DOT_STR)) + DKEY_EXT);
           }
         }
-        if (decryptionKeyFile.exists() && decryptionKeyFile.isFile()) {
+        if (isTreePath(decryptionKeyFile) && decryptionKeyFile.isFile()) {
           decryptionKey = getKeyFromDocumentFile(decryptionKeyFile);
         }
       }
@@ -188,6 +203,14 @@ public class FileCustom implements IFile {
     try (FileInputStream fis = new FileInputStream(file)) {
       return EncryptionKeyHelper.parseKeyFromStream(fis);
     }
+  }
+
+  private boolean isTreePath(File child) throws IOException {
+    if (treeRoot == null) return true;
+    String rootPath = treeRoot.getPath();
+    String prefix = rootPath.endsWith(File.separator) ? rootPath : rootPath + File.separator;
+    return (child.equals(treeRoot) || child.getPath().startsWith(prefix))
+        && child.equals(child.getCanonicalFile());
   }
 
   @Override
@@ -224,7 +247,12 @@ public class FileCustom implements IFile {
       base = base.substring(0, base.length() - 1);
       for (int i = 1; i < MAX_ISO_PARTS; i++) {
         File part = new File(base + i);
-        if (!part.isFile()) break;
+        try {
+          if (!isTreePath(part) || !part.isFile()) break;
+        } catch (IOException e) {
+          FileLogger.logWarning("Could not inspect ISO part", e);
+          break;
+        }
         size += part.length();
       }
       return size;
@@ -237,17 +265,15 @@ public class FileCustom implements IFile {
 
   @Override
   public IFile[] listFiles() throws IOException {
-    File[] filesAux = file.listFiles();
-    IFile[] files = null;
-    if (filesAux != null) {
-      files = new IFile[filesAux.length];
-      int i = 0;
-      for (File fileAux : filesAux) {
-        files[i] = new FileCustom(fileAux, false);
-        i++;
-      }
+    if (!isTreePath(file)) throw new IOException("Directory is outside the mounted tree");
+    File[] children = file.listFiles();
+    if (children == null) return null;
+    List<IFile> files = new ArrayList<>(children.length);
+    for (File child : children) {
+      // Exclude all symbolic links, including links back to an ancestor in the mounted tree.
+      if (isTreePath(child)) files.add(new FileCustom(child, false, treeRoot));
     }
-    return files;
+    return files.toArray(new IFile[0]);
   }
 
   @Override
@@ -272,14 +298,17 @@ public class FileCustom implements IFile {
 
   @Override
   public IFile findFile(String fileName) throws IOException {
-    return new FileCustom(new File(file.getCanonicalPath() + "/" + fileName));
+    if (treeRoot == null) return new FileCustom(new File(file.getCanonicalPath() + "/" + fileName));
+    IFile.requireChildName(fileName);
+    File child = new File(file, fileName);
+    return isTreePath(child) && child.exists() ? new FileCustom(child, false, treeRoot) : null;
   }
 
   @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
     if (closed) throw new IOException("File is closed");
     if (!openContent) {
-      if (openedFile == null) openedFile = new FileCustom(file);
+      if (openedFile == null) openedFile = new FileCustom(file, true, treeRoot);
       return openedFile.read(buffer, offset, length, position);
     }
     if (randomAccessFile == null) throw new IOException("Not a regular file");

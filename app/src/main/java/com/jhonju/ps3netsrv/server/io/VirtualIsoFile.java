@@ -121,9 +121,10 @@ public class VirtualIsoFile implements IFile {
     }
     this.context = context;
     this.rootFile = rootDir;
+    IFile scanRoot = rootDir instanceof FileCustom ? ((FileCustom) rootDir).scopedToTree() : rootDir;
 
     // The original server uses the protocol prefix to select DVD or PS3 mode.
-    String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(rootDir);
+    String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(scanRoot);
     if (Boolean.TRUE.equals(requestedPs3Mode) && detectedTitleId == null) {
       throw new IOException("Missing PS3 title ID for virtual PS3 ISO");
     }
@@ -135,10 +136,10 @@ public class VirtualIsoFile implements IFile {
     } else {
       this.volumeName = rootDir.getName() != null ? rootDir.getName().toUpperCase(Locale.US) : "DVDVIDEO";
     }
-    build();
+    build(scanRoot);
   }
 
-  private void build() throws IOException {
+  private void build(IFile scanRoot) throws IOException {
     allFiles = new ArrayList<>();
     rootList = new DirList();
     rootList.name = "";
@@ -148,7 +149,7 @@ public class VirtualIsoFile implements IFile {
     List<DirList> allDirs = new ArrayList<>();
     allDirs.add(rootList);
 
-    scanDirectory(rootFile, rootList, allDirs);
+    scanDirectory(scanRoot, rootList, allDirs);
 
     // 1.5. Map parents to children for DFS/BFS traversals
     // This is needed for both DFS file layout (Phase 2) and BFS Path Table (Phase
@@ -417,7 +418,7 @@ public class VirtualIsoFile implements IFile {
       child.parent = dirEntry;
       allDirs.add(child);
       scanDirectory(f, child, allDirs);
-    } else {
+    } else if (f.isFile()) {
       // Check for multipart files (.66600, .66601, etc.)
       if (isMultipartFile(name)) {
         // Skip non-first parts (.66601, .66602, etc.)

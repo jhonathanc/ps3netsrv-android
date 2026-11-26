@@ -8,6 +8,8 @@ port/folder snapshot. Running is published only after a successful socket bind.
 An occupied port returns the service and UI to stopped and releases its resources.
 The listener accepts sessions on current LAN addresses and loopback. Wi-Fi and
 Ethernet changes leave the process's default network selection to Android.
+Accepted sockets use TCP keepalive with the operating system's probe intervals.
+A healthy connection can remain idle with its disc mounted.
 
 Repeated start commands leave the existing listener and clients intact. A settings
 restart closes the previous listener and clients before starting a replacement on

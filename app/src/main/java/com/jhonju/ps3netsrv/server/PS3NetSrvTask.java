@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.util.List;
 import java.util.Set;
 import java.util.Collections;
@@ -142,6 +143,12 @@ public class PS3NetSrvTask implements Runnable {
             continue;
           }
 
+          try {
+            // Healthy mounts may sit idle. Let TCP detect an unreachable peer without timing out idle reads.
+            clientSocket.setKeepAlive(true);
+          } catch (SocketException e) {
+            FileLogger.logWarning("Could not enable TCP keepalive for " + hostAddress, e);
+          }
           FileLogger.logInfo("Client connected from IP: " + hostAddress);
           synchronized (this) {
             if (!isRunning) {

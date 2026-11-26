@@ -213,6 +213,7 @@ public class PS3NetService extends Service {
     }));
     executorService.execute(() -> {
       try {
+        FileLogger.migrateLegacyLogs();
         next.run();
       } catch (RuntimeException e) {
         exceptionHandler.uncaughtException(null, e);

@@ -138,7 +138,12 @@ public abstract class FileCommand extends AbstractCommand {
           }
 
           if (documentFile != null && documentFile.exists()) {
-            files.add(new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext()));
+            if (firstOnly) {
+              files.add(new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext(),
+                  documentFile.getName(), documentFile.length(), documentFile.isDirectory()));
+            } else {
+              files.add(new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext()));
+            }
           }
         } else {
           // Use Standard File I/O
@@ -163,7 +168,7 @@ public abstract class FileCommand extends AbstractCommand {
             }
           
             if (targetFile.exists()) {
-              files.add(new FileCustom(targetFile));
+              files.add(firstOnly ? FileCustom.openMetadata(targetFile) : new FileCustom(targetFile));
             }
           } catch (IOException e) {
             FileLogger.logError("Error resolving canonical path", e);

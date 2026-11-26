@@ -7,7 +7,6 @@ import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
-import java.util.Set;
 
 public class DeleteFileCommand extends FileCommand {
   private final boolean directory;
@@ -31,14 +30,9 @@ public class DeleteFileCommand extends FileCommand {
 
     boolean deleted = false;
     synchronized (MUTATION_LOCK) {
-      try {
-        Set<IFile> files = resolvePath(path, false);
-        try {
-          for (IFile file : files) {
-            deleted |= directory ? file.deleteEmptyDirectory() : file.isFile() && file.delete();
-          }
-        } finally {
-          Context.closeFiles(files);
+      try (IFile file = resolveFirstPath(path, false)) {
+        if (file != null) {
+          deleted = directory ? file.deleteEmptyDirectory() : file.isFile() && file.delete();
         }
       } catch (IOException | SecurityException e) {
         FileLogger.logWarning("Unable to delete " + path, e);

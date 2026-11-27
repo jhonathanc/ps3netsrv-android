@@ -4,6 +4,7 @@ import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
+import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.io.VirtualIsoFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -60,7 +61,7 @@ public class OpenFileCommand extends FileCommand {
       send(new OpenFileResult(ERROR_CODE, 0));
       return;
     }
-    Set<IFile> files = resolvePath(path, false);
+    Set<IFile> files = resolveReadPath(path);
     if (files.isEmpty()) {
       send(new OpenFileResult());
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_open_file_not_exists));
@@ -98,6 +99,16 @@ public class OpenFileCommand extends FileCommand {
     } else {
       files.remove(file);
       Context.closeFiles(files);
+      if (ChdFile.hasExtension(file.getName())) {
+        try {
+          file = ChdFile.open(file);
+        } catch (IOException | SecurityException e) {
+          Context.closeFile(file);
+          FileLogger.logError("Unable to open CHD image " + path, e);
+          send(new OpenFileResult());
+          throw new PS3NetSrvException(e.getMessage());
+        }
+      }
       files = Collections.singleton(file);
     }
 
@@ -116,6 +127,11 @@ public class OpenFileCommand extends FileCommand {
   }
 
   private void determineCdSectorSize(IFile file) throws IOException {
+    if (file instanceof ChdFile) {
+      ChdFile chd = (ChdFile) file;
+      ctx.setCdSectorSize(chd.getSectorSize(), chd.getDataOffset());
+      return;
+    }
     ctx.setCdSectorSize(CDSectorSize.CD_SECTOR_2352, 24);
     long fileLength = file.length();
     if (fileLength > CD_MAXIMUM_SIZE) return;

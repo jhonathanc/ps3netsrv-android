@@ -34,6 +34,12 @@ paths and failure replies for invalid sources. Plain GAMES paths retain automati
 detection. Joliet checks cover Unicode names, path tables, unique aliases for
 long names and metadata reuse from the SAF scan.
 
+CHD coverage exercises decoded NETISO sizes and reads, CD sector extraction, CUE
+generation, shared-root priority for CUE files, and error responses for unsupported
+codecs and corrupt maps. The Android
+`ChdCompatibilityTest` compares decoded images against hashes of the original
+synthetic discs for every supported codec.
+
 These tests do not replace an Android APK build, Android lint, or device testing.
 Changing the stub SDK level exercises guarded branches, not the Android runtime.
 The fake SAF provider does not model permission revocation or all provider quirks.

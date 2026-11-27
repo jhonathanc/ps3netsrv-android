@@ -6,15 +6,18 @@ import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
+import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.DocumentFileCustom;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
@@ -101,6 +104,64 @@ public abstract class FileCommand extends AbstractCommand {
     return files.isEmpty() ? null : files.iterator().next();
   }
 
+  protected Set<IFile> resolveReadPath(String path) throws IOException {
+    String upper = path.toUpperCase(Locale.US);
+    if (virtualIsoPs3Mode != null || !upper.endsWith(".CUE")
+        || !(upper.startsWith("PSXISO/") || upper.startsWith("PSXGAMES/"))) return resolvePath(path, false);
+
+    int slash = path.lastIndexOf('/');
+    String parent = path.substring(0, slash);
+    String cueName = path.substring(slash + 1);
+    String chdName = cueName.substring(0, cueName.length() - 4) + ".chd";
+    for (String root : ctx.getRootDirectories()) {
+      String[] names;
+      try (IFile directory = resolveRootPath(root, parent, true)) {
+        if (directory == null || !directory.isDirectory()) continue;
+        names = directory.list();
+      }
+      if (names == null) continue;
+
+      IFile source = findSiblingFile(root, parent, names, chdName);
+      if (source == null) continue;
+
+      // A cuesheet belongs to the winning CHD, even if another root has a real CUE.
+      Set<IFile> files = new LinkedHashSet<>();
+      ChdFile generatedCue = null;
+      try {
+        IFile physicalCue = findSiblingFile(root, parent, names, cueName);
+        if (physicalCue != null) {
+          files.add(physicalCue);
+        } else {
+          generatedCue = ChdFile.openCue(source, cueName);
+          if (generatedCue != null) files.add(generatedCue);
+        }
+      } catch (IOException | SecurityException e) {
+        FileLogger.logWarning("Unable to resolve CHD cuesheet for " + path, e);
+      } finally {
+        if (generatedCue == null) Context.closeFile(source);
+      }
+      return files;
+    }
+    return resolvePath(path, false);
+  }
+
+  private IFile findSiblingFile(String root, String parent, String[] names, String requestedName) throws IOException {
+    for (String name : names) {
+      if (!requestedName.equals(name)) continue;
+      IFile file = resolveRootPath(root, parent + "/" + name, true);
+      if (file != null && file.isFile()) return file;
+      Context.closeFile(file);
+      break;
+    }
+    for (String name : names) {
+      if (requestedName.equals(name) || !requestedName.equalsIgnoreCase(name)) continue;
+      IFile file = resolveRootPath(root, parent + "/" + name, true);
+      if (file != null && file.isFile()) return file;
+      Context.closeFile(file);
+    }
+    return null;
+  }
+
   private Set<IFile> resolvePath(String formattedPath, boolean resolveParent, boolean firstOnly) throws IOException {
     if (resolveParent) {
       int lastSlash = formattedPath.lastIndexOf('/');
@@ -116,71 +177,54 @@ public abstract class FileCommand extends AbstractCommand {
     LinkedHashSet<IFile> files = new LinkedHashSet<>();
     try {
       for (String rootDirectory : ctx.getRootDirectories()) {
-        if (rootDirectory.startsWith("content:")) {
-          // Use SAF (DocumentFile)
-          androidx.documentfile.provider.DocumentFile documentFile = androidx.documentfile.provider.DocumentFile
-              .fromTreeUri(ctx.getAndroidContext(), Uri.parse(rootDirectory));
-          if (documentFile == null || !documentFile.exists()) {
-            continue;
-          }
-
-          if (!formattedPath.isEmpty()) {
-            String[] paths = formattedPath.split("/");
-            for (String s : paths) {
-              DocumentFile found = findFileSafely(documentFile, s);
-              if (found == null) {
-                documentFile = null;
-                break;
-              }
-              documentFile = found;
-            }
-          }
-
-          if (documentFile != null && documentFile.exists()) {
-            if (firstOnly) {
-              files.add(new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext(),
-                  documentFile.getName(), documentFile.length(), documentFile.isDirectory()));
-            } else {
-              files.add(new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext()));
-            }
-          }
-        } else {
-          // Use Standard File I/O
-          java.io.File rootDir = new java.io.File(rootDirectory);
-          java.io.File targetFile;
-          if (formattedPath.isEmpty()) {
-            targetFile = rootDir;
-          } else {
-            targetFile = new java.io.File(rootDir, formattedPath);
-          }
-
-          // Final security check: Ensure the canonical path still starts with the root directory
-          try {
-            String rootCanonical = rootDir.getCanonicalPath();
-            String targetCanonical = targetFile.getCanonicalPath();
-          
-            String rootPrefix = rootCanonical.endsWith(java.io.File.separator)
-                ? rootCanonical : rootCanonical + java.io.File.separator;
-            if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
-              FileLogger.logWarning("Path outside the shared root: " + formattedPath + " resolves to " + targetCanonical);
-              continue;
-            }
-          
-            if (targetFile.exists()) {
-              files.add(firstOnly ? FileCustom.openMetadata(targetFile, ctx.getAndroidContext())
-                  : new FileCustom(targetFile, ctx.getAndroidContext()));
-            }
-          } catch (IOException e) {
-            FileLogger.logError("Error resolving canonical path", e);
-          }
-        }
-        if (firstOnly && !files.isEmpty()) break;
+        IFile file = resolveRootPath(rootDirectory, formattedPath, firstOnly);
+        if (file == null) continue;
+        files.add(file);
+        if (firstOnly) break;
       }
       return files;
     } catch (IOException | RuntimeException | Error e) {
       Context.closeFiles(files);
       throw e;
     }
+  }
+
+  private IFile resolveRootPath(String rootDirectory, String path, boolean metadataOnly) throws IOException {
+    if (rootDirectory.startsWith("content:")) {
+      DocumentFile documentFile = DocumentFile.fromTreeUri(ctx.getAndroidContext(), Uri.parse(rootDirectory));
+      if (documentFile == null || !documentFile.exists()) return null;
+      if (!path.isEmpty()) {
+        for (String segment : path.split("/")) {
+          documentFile = findFileSafely(documentFile, segment);
+          if (documentFile == null) return null;
+        }
+      }
+      if (!documentFile.exists()) return null;
+      if (metadataOnly) {
+        return new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext(),
+            documentFile.getName(), documentFile.length(), documentFile.isDirectory());
+      }
+      return new DocumentFileCustom(documentFile, ctx.getContentResolver(), ctx.getAndroidContext());
+    }
+
+    File rootDir = new File(rootDirectory);
+    File targetFile = path.isEmpty() ? rootDir : new File(rootDir, path);
+    try {
+      String rootCanonical = rootDir.getCanonicalPath();
+      String targetCanonical = targetFile.getCanonicalPath();
+      String rootPrefix = rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
+      if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
+        FileLogger.logWarning("Path outside the shared root: " + path + " resolves to " + targetCanonical);
+        return null;
+      }
+      if (targetFile.exists()) {
+        return metadataOnly ? FileCustom.openMetadata(targetFile, ctx.getAndroidContext())
+            : new FileCustom(targetFile, ctx.getAndroidContext());
+      }
+    } catch (IOException e) {
+      FileLogger.logError("Error resolving canonical path", e);
+    }
+    return null;
   }
 
   private DocumentFile findFileSafely(DocumentFile parent, String name) {

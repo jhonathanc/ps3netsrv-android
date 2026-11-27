@@ -4,6 +4,7 @@ import android.os.Build;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
+import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -70,7 +71,7 @@ public class ReadDirEntryCommandV2 extends ReadDirEntryCommand {
     }
 
     boolean directory = entry.isDirectory();
-    return new ReadDirEntryResultV2(directory ? EMPTY_SIZE : entry.length(), modified,
+    return new ReadDirEntryResultV2(directory ? EMPTY_SIZE : ChdFile.listedLength(entry), modified,
         created != 0 ? created : modified, accessed != 0 ? accessed : modified, directory, entry.getName());
   }
 }

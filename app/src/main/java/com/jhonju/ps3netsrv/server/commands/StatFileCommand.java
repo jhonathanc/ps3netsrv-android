@@ -11,6 +11,7 @@ import java.nio.file.Path;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
+import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -61,7 +62,7 @@ public class StatFileCommand extends FileCommand {
 
   @Override
   public void executeTask() throws IOException, PS3NetSrvException {
-    Set<IFile> files = getFile();
+    Set<IFile> files = resolveReadPath(receivePath());
     try {
       for (IFile file : files) {
         if (!file.exists())
@@ -71,6 +72,15 @@ public class StatFileCommand extends FileCommand {
           statResult = new StatFileResult(EMPTY_SIZE, file.lastModified() / MILLISECONDS_IN_SECOND,
               file.lastModified() / MILLISECONDS_IN_SECOND, 0, true);
         } else {
+          long length;
+          try {
+            length = ChdFile.hasExtension(file.getName()) && file.isFile()
+                ? ChdFile.decodedLength(file) : file.length();
+          } catch (IOException | SecurityException e) {
+            FileLogger.logWarning("Unable to stat " + requestedPath, e);
+            send(new StatFileResult());
+            return;
+          }
           long[] fileStats = { 0, 0 };
           long modifiedTime = file.lastModified() / MILLISECONDS_IN_SECOND;
 
@@ -90,7 +100,7 @@ public class StatFileCommand extends FileCommand {
           if (fileStats[0] == 0) fileStats[0] = modifiedTime;
           if (fileStats[1] == 0) fileStats[1] = modifiedTime;
 
-          statResult = new StatFileResult(file.length(), modifiedTime, fileStats[0], fileStats[1], false);
+          statResult = new StatFileResult(length, modifiedTime, fileStats[0], fileStats[1], false);
         }
         send(statResult);
         return;

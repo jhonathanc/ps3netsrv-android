@@ -1,6 +1,7 @@
 package com.jhonju.ps3netsrv.server.commands;
 
 import com.jhonju.ps3netsrv.server.Context;
+import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.R;
@@ -37,10 +38,13 @@ public class ReadCD2048Command extends AbstractCommand {
     }
     IFile file = files.iterator().next();
     int sectorSize = ctx.getCdSectorSize().cdSectorSize;
-    long offset = (startSector & 0xffffffffL) * sectorSize + ctx.getCdDataOffset();
+    long firstSector = startSector & 0xffffffffL;
     final int dataSize = BinaryUtils.SECTOR_SIZE;
     byte[] buffer = ctx.getOutputBuffer();
     for (int sector = 0; sector < sectorCount; sector++) {
+      long sectorNumber = firstSector + sector;
+      int dataOffset = file instanceof ChdFile ? ((ChdFile) file).getDataOffset(sectorNumber) : ctx.getCdDataOffset();
+      long offset = sectorNumber * sectorSize + dataOffset;
       int count = 0;
       int bufferOffset = sector * dataSize;
       while (count < dataSize) {
@@ -50,7 +54,6 @@ public class ReadCD2048Command extends AbstractCommand {
         }
         count += read;
       }
-      offset += sectorSize;
     }
     OutputStream os = ctx.getOutputStream();
     os.write(buffer, 0, sectorCount * dataSize);

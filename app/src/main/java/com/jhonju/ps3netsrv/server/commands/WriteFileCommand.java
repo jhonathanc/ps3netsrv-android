@@ -27,7 +27,7 @@ public class WriteFileCommand extends AbstractCommand {
           ctx.getAndroidContext().getString(R.string.error_write_file_size, numBytes, BinaryUtils.BUFFER_SIZE));
     }
 
-    ByteBuffer buffer = BinaryUtils.readCommandData(ctx.getInputStream(), numBytes);
+    ByteBuffer buffer = ctx.readRequestData(numBytes);
     if (buffer == null) {
       throw new java.io.EOFException(ctx.getAndroidContext().getString(R.string.error_write_file_null));
     }

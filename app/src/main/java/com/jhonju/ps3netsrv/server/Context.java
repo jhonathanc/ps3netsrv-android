@@ -7,17 +7,20 @@ import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.Closeable;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import android.content.ContentResolver;
 
@@ -34,11 +37,14 @@ import android.content.ContentResolver;
  * @author JCorrêa
  */
 public class Context implements Closeable {
+  static final int REQUEST_TIMEOUT_MS = 30_000;
   private static final int MAX_DIRECTORY_ENTRY_NAME_BYTES = 255;
   private Socket socket;
   private final ContentResolver contentResolver;
   private final android.content.Context androidContext;
-  private final byte[] outputBuffer = new byte[BinaryUtils.BUFFER_SIZE];
+  private final long requestTimeoutNanos;
+  private RequestInputStream requestInput;
+  private byte[] outputBuffer;
 
   private final List<String> rootDirectories;
   private Set<IFile> file;
@@ -58,17 +64,17 @@ public class Context implements Closeable {
    * @param contentResolver Android ContentResolver for file access
    */
   public Context(Socket socket, List<String> rootDirectories, ContentResolver contentResolver, android.content.Context androidContext) {
+    this(socket, rootDirectories, contentResolver, androidContext, REQUEST_TIMEOUT_MS);
+  }
+
+  Context(Socket socket, List<String> rootDirectories, ContentResolver contentResolver,
+      android.content.Context androidContext, int requestTimeoutMs) {
     this.rootDirectories = java.util.Objects.requireNonNull(rootDirectories, "rootDirectories cannot be null");
     this.socket = java.util.Objects.requireNonNull(socket, "socket cannot be null");
     this.contentResolver = java.util.Objects.requireNonNull(contentResolver, "contentResolver cannot be null");
     this.androidContext = java.util.Objects.requireNonNull(androidContext, "androidContext cannot be null");
-    try {
-      // Mounted discs can remain idle while the PS3 uses cached data or the XMB.
-      // Keep the session until the peer disconnects or the server closes it.
-      socket.setSoTimeout(0);
-    } catch (SocketException e) {
-      FileLogger.logWarning("Failed to set socket timeout", e);
-    }
+    if (requestTimeoutMs <= 0) throw new IllegalArgumentException("Request timeout must be positive");
+    this.requestTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs);
   }
 
   /**
@@ -94,6 +100,7 @@ public class Context implements Closeable {
   }
 
   public byte[] getOutputBuffer() {
+    if (outputBuffer == null) outputBuffer = new byte[BinaryUtils.BUFFER_SIZE];
     return outputBuffer;
   }
 
@@ -141,6 +148,53 @@ public class Context implements Closeable {
       throw new IOException("Socket is not connected");
     }
     return socket.getInputStream();
+  }
+
+  ByteBuffer readRequestHeader(int size) throws IOException {
+    if (requestInput == null) requestInput = new RequestInputStream(getInputStream());
+    // Mounted discs can remain idle while the PS3 uses cached data or the XMB.
+    requestInput.setTimeout(0);
+    requestInput.waitingForHeader = true;
+    return readRequestData(size);
+  }
+
+  /** Receive request bytes using the same deadline as the header. */
+  public ByteBuffer readRequestData(int size) throws IOException {
+    return BinaryUtils.readCommandData(requestInput == null ? getInputStream() : requestInput, size);
+  }
+
+  private final class RequestInputStream extends FilterInputStream {
+    private boolean waitingForHeader;
+    private long deadlineNanos;
+    private int timeoutMs = -1;
+
+    RequestInputStream(InputStream input) {
+      super(input);
+    }
+
+    private void setTimeout(int milliseconds) throws IOException {
+      if (milliseconds == timeoutMs) return;
+      socket.setSoTimeout(milliseconds);
+      timeoutMs = milliseconds;
+    }
+
+    @Override
+    public int read(byte[] buffer, int offset, int length) throws IOException {
+      if (waitingForHeader) {
+        int received = in.read(buffer, offset, length);
+        if (received > 0) {
+          waitingForHeader = false;
+          deadlineNanos = System.nanoTime() + requestTimeoutNanos;
+        }
+        return received;
+      }
+
+      long remainingNanos = deadlineNanos - System.nanoTime();
+      if (remainingNanos <= 0) throw new SocketTimeoutException("Timed out while reading the NETISO request");
+      // Round up because zero would disable the socket timeout.
+      setTimeout((int) (TimeUnit.NANOSECONDS.toMillis(remainingNanos - 1) + 1));
+      return in.read(buffer, offset, length);
+    }
   }
 
   /**

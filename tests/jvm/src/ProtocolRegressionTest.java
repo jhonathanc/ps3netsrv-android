@@ -1,40 +1,42 @@
 import java.io.*;
+import java.lang.reflect.Constructor;
 import java.net.*;
 import java.nio.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import com.jhonju.ps3netsrv.app.SettingsService;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.ContextHandler;
 import com.jhonju.ps3netsrv.server.commands.*;
+import com.jhonju.ps3netsrv.server.enums.ENetIsoCommand;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.*;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 
 public class ProtocolRegressionTest extends TestSupport {
-  static class ShortDeadlineSocket extends Socket {
-    public void setSoTimeout(int timeout) throws SocketException {
-      // Accelerate positive idle deadlines without changing blocking semantics.
-      super.setSoTimeout(timeout == 0 ? 0 : 60);
-    }
+  private static final int TEST_REQUEST_TIMEOUT_MS = 500;
+
+  private static ContextHandler shortDeadlineWorker(Socket socket, Path base, AtomicReference<Throwable> failure)
+      throws Exception {
+    Constructor<ContextHandler> constructor = ContextHandler.class.getDeclaredConstructor(Socket.class, List.class,
+        android.content.ContentResolver.class, Thread.UncaughtExceptionHandler.class, android.content.Context.class,
+        Consumer.class, int.class);
+    constructor.setAccessible(true);
+    Thread.UncaughtExceptionHandler handler = (thread, error) -> failure.set(error);
+    return constructor.newInstance(socket, Collections.singletonList(base.toString()),
+        new android.content.ContentResolver(), handler, new android.content.Context(), null, TEST_REQUEST_TIMEOUT_MS);
   }
-  static class ShortDeadlineListener extends ServerSocket {
-    ShortDeadlineListener() throws IOException { super(0); }
-    public Socket accept() throws IOException {
-      Socket socket = new ShortDeadlineSocket();
-      implAccept(socket);
-      return socket;
-    }
-  }
+
   static void idleMountedConnection(Path base) throws Exception {
     ContextHandler worker = null;
-    java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
-    try (ServerSocket listener = new ShortDeadlineListener();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    try (ServerSocket listener = new ServerSocket(0);
          Socket client = new Socket("127.0.0.1", listener.getLocalPort());
          Socket accepted = listener.accept()) {
       client.setSoTimeout(3000);
-      worker = new ContextHandler(accepted, Collections.singletonList(base.toString()),
-          new android.content.ContentResolver(), (t,e) -> failure.set(e), new android.content.Context());
+      worker = shortDeadlineWorker(accepted, base, failure);
       worker.start();
       byte[] path = "/small.bin".getBytes("UTF-8");
       OutputStream out = client.getOutputStream();
@@ -43,7 +45,7 @@ public class ProtocolRegressionTest extends TestSupport {
       out.write(path); out.flush();
       byte[] reply = new byte[16]; in.readFully(reply);
       check(ByteBuffer.wrap(reply).getLong() == 3, "mounted file opens before idle pause");
-      Thread.sleep(200);
+      Thread.sleep(TEST_REQUEST_TIMEOUT_MS * 2L);
       out.write(ByteBuffer.allocate(16).putShort((short)0x1225).putShort((short)0).putInt(3).putLong(0).array());
       out.flush();
       byte[] payload = new byte[3];
@@ -57,6 +59,49 @@ public class ProtocolRegressionTest extends TestSupport {
       if (worker != null) worker.join(3000);
     }
   }
+
+  private static void assertSessionCloses(Path base, byte[] request, Class<? extends IOException> errorType,
+      String message) throws Exception {
+    ContextHandler worker = null;
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    try (ServerSocket listener = new ServerSocket(0);
+         Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+         Socket accepted = listener.accept()) {
+      client.setSoTimeout(3000);
+      worker = shortDeadlineWorker(accepted, base, failure);
+      check(worker.startIfCapacity(1), "worker reserves a slot before " + message);
+      client.getOutputStream().write(request);
+      client.getOutputStream().flush();
+      check(client.getInputStream().read() == -1, message);
+      worker.join(3000);
+      check(!worker.isAlive() && ContextHandler.getSimultaneousConnections() == 0
+          && errorType.isInstance(failure.get()), "worker reports the failure and releases the slot after " + message);
+    } finally {
+      if (worker != null) worker.join(3000);
+    }
+  }
+
+  static void incompleteOrUnsupportedRequests(Path base) throws Exception {
+    ByteBuffer partialPath = ByteBuffer.allocate(17)
+        .putShort((short) ENetIsoCommand.NETISO_CMD_OPEN_FILE.value).putShort((short) 10);
+    partialPath.put(16, (byte) '/');
+    assertSessionCloses(base, Arrays.copyOf(partialPath.array(), 2), SocketTimeoutException.class,
+        "incomplete header closes its TCP session");
+    assertSessionCloses(base, partialPath.array(), SocketTimeoutException.class,
+        "incomplete path closes its TCP session");
+
+    ByteBuffer partialWrite = ByteBuffer.allocate(17)
+        .putShort((short) ENetIsoCommand.NETISO_CMD_WRITE_FILE.value).putShort((short) 0).putInt(4);
+    partialWrite.put(16, (byte) 1);
+    assertSessionCloses(base, partialWrite.array(), SocketTimeoutException.class,
+        "incomplete write payload closes its TCP session");
+    for (int opcode : new int[]{0x7fff, ENetIsoCommand.NETISO_CMD_CUSTOM_0.value}) {
+      byte[] header = ByteBuffer.allocate(16).putShort((short) opcode).array();
+      assertSessionCloses(base, header, IOException.class,
+          "command without a defined reply closes its TCP session");
+    }
+  }
+
   static void socketFailure(Path base) throws Exception {
     try(ServerSocket listener=new ServerSocket(0);
         Socket client=new Socket("127.0.0.1",listener.getLocalPort());
@@ -229,6 +274,7 @@ public class ProtocolRegressionTest extends TestSupport {
     readOnlyRequestsKeepFrameBoundaries(base);
     cdReadsUseDetectedLayout(base);
     idleMountedConnection(base);
+    incompleteOrUnsupportedRequests(base);
     socketFailure(base);
   }
 }

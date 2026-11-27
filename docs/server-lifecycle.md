@@ -9,7 +9,11 @@ An occupied port returns the service and UI to stopped and releases its resource
 The listener accepts sessions on current LAN addresses and loopback. Wi-Fi and
 Ethernet changes leave the process's default network selection to Android.
 Accepted sockets use TCP keepalive with the operating system's probe intervals.
-A healthy connection can remain idle with its disc mounted.
+A healthy connection can remain idle with its disc mounted. Once the first byte
+of a NETISO request arrives, the client has 30 seconds to send the complete
+header and any request payload. An incomplete request that reaches the deadline
+closes the connection and frees its slot. Unknown or unsupported commands also
+close the connection when there is no defined error response.
 
 Repeated start commands leave the existing listener and clients intact. A settings
 restart closes the previous listener and clients before starting a replacement on

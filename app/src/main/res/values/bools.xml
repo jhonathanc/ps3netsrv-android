@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material shadows use clipPath, which hardware rendering supports from API 18. -->
+    <bool name="hardware_accelerated">false</bool>
+</resources>

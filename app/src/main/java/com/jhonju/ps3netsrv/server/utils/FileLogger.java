@@ -1,10 +1,7 @@
 package com.jhonju.ps3netsrv.server.utils;
 
-import android.content.Context;
 import android.util.Log;
 
-import com.jhonju.ps3netsrv.app.PS3NetSrvApp;
-import com.jhonju.ps3netsrv.app.SettingsService;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 
 import java.io.File;
@@ -17,6 +14,8 @@ import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 public class FileLogger {
 
@@ -31,21 +30,31 @@ public class FileLogger {
         thread.setDaemon(true);
         return thread;
       }, new ThreadPoolExecutor.DiscardPolicy());
+  private static Supplier<File> logDirectory;
+  private static volatile BooleanSupplier commandsEnabled = () -> false;
+  private static volatile BooleanSupplier errorsEnabled = () -> false;
+
+  public static synchronized void initialize(Supplier<File> directory, BooleanSupplier commands,
+      BooleanSupplier errors) {
+    logDirectory = directory;
+    commandsEnabled = commands;
+    errorsEnabled = errors;
+  }
 
   public static void logInfo(String message) {
-    if (!SettingsService.isLogCommands())
+    if (!commandsEnabled.getAsBoolean())
       return;
     writeLog(ERROR_LOG_FILE, "INFO: " + message);
   }
 
   public static void logWarning(String message) {
-    if (!SettingsService.isLogErrors())
+    if (!errorsEnabled.getAsBoolean())
       return;
     writeLog(ERROR_LOG_FILE, "WARNING: " + message);
   }
 
   public static void logWarning(String message, Throwable t) {
-    if (!SettingsService.isLogErrors())
+    if (!errorsEnabled.getAsBoolean())
       return;
     StringBuilder sb = new StringBuilder();
     sb.append(message).append("\n");
@@ -57,13 +66,13 @@ public class FileLogger {
   }
 
   public static void logError(String message) {
-    if (!SettingsService.isLogErrors())
+    if (!errorsEnabled.getAsBoolean())
       return;
     writeLog(ERROR_LOG_FILE, "ERROR: " + message);
   }
 
   public static void logError(String message, Throwable t) {
-    if (!SettingsService.isLogErrors())
+    if (!errorsEnabled.getAsBoolean())
       return;
     StringBuilder sb = new StringBuilder();
     sb.append(message).append("\n");
@@ -75,7 +84,7 @@ public class FileLogger {
   }
 
   public static void logError(Throwable t) {
-    if (!SettingsService.isLogErrors())
+    if (!errorsEnabled.getAsBoolean())
       return;
     StringBuilder sb = new StringBuilder();
     sb.append(t.toString()).append("\n");
@@ -86,7 +95,7 @@ public class FileLogger {
   }
 
   public static void logCommand(String opcodeName, byte[] commandData) {
-    if (!SettingsService.isLogCommands())
+    if (!commandsEnabled.getAsBoolean())
       return;
     // Format: [OPCODE] HEX_DATA
     String dataHex = commandData != null ? BinaryUtils.bytesToHex(commandData) : "null";
@@ -118,17 +127,16 @@ public class FileLogger {
   }
 
   private static File getLogDirectory() {
-    return PS3NetSrvApp.getAppContext().getDir("diagnostics", Context.MODE_PRIVATE);
+    return logDirectory.get();
   }
 
   private static File getLogFile(String fileName) {
     return new File(getLogDirectory(), fileName);
   }
 
-  public static synchronized void migrateLegacyLogs() {
-    Context app = PS3NetSrvApp.getAppContext();
-    migrateLegacyLogs(app.getExternalFilesDir(null), "external");
-    migrateLegacyLogs(app.getFilesDir(), "internal");
+  public static synchronized void migrateLegacyLogs(File externalFiles, File internalFiles) {
+    migrateLegacyLogs(externalFiles, "external");
+    migrateLegacyLogs(internalFiles, "internal");
   }
 
   private static void migrateLegacyLogs(File sourceDir, String storage) {

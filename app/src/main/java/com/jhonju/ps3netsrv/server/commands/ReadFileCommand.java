@@ -26,12 +26,14 @@ public class ReadFileCommand extends AbstractCommand {
       send(ERROR_CODE_BYTEARRAY);
       return;
     }
+    final byte[] buffer;
     final int bytesRead;
     try {
       java.util.Set<IFile> files = ctx.getFile();
       if (files != null && !files.isEmpty()) {
         IFile file = files.iterator().next();
-        bytesRead = numBytes == 0 ? 0 : Math.max(0, file.read(ctx.getOutputBuffer(), 0, numBytes, offset));
+        buffer = numBytes == 0 ? null : ctx.getOutputBuffer();
+        bytesRead = buffer == null ? 0 : Math.max(0, file.read(buffer, 0, numBytes, offset));
       } else {
         throw new IOException(ctx.getAndroidContext().getString(R.string.error_no_file_open));
       }
@@ -42,7 +44,7 @@ public class ReadFileCommand extends AbstractCommand {
     // Socket failures must reach ContextHandler so the connection is closed.
     OutputStream os = ctx.getOutputStream();
     os.write(BinaryUtils.intToBytesBE(bytesRead));
-    os.write(ctx.getOutputBuffer(), 0, bytesRead);
+    if (bytesRead > 0) os.write(buffer, 0, bytesRead);
     os.flush();
   }
 }

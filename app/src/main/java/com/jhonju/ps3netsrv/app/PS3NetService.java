@@ -92,9 +92,17 @@ public class PS3NetService extends Service {
         new Intent(context, PS3NetService.class).setAction(ACTION_RESTART));
   }
 
+  static void configureDiagnostics(Context context) {
+    // Dalvik verifies the Application class before loading its secondary DEX files.
+    Context app = context.getApplicationContext();
+    FileLogger.initialize(() -> app.getDir("diagnostics", Context.MODE_PRIVATE),
+        SettingsService::isLogCommands, SettingsService::isLogErrors);
+  }
+
   @Override
   public void onCreate() {
     super.onCreate();
+    configureDiagnostics(this);
     executorService = Executors.newSingleThreadExecutor();
   }
 
@@ -202,7 +210,7 @@ public class PS3NetService extends Service {
     }));
     executorService.execute(() -> {
       try {
-        FileLogger.migrateLegacyLogs();
+        FileLogger.migrateLegacyLogs(getExternalFilesDir(null), getFilesDir());
         next.run();
       } catch (RuntimeException e) {
         exceptionHandler.uncaughtException(null, e);

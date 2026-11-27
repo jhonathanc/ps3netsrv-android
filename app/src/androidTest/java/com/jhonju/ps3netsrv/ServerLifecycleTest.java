@@ -51,12 +51,19 @@ public class ServerLifecycleTest {
   }
 
   private void awaitState(ServerState.Status status) throws Exception {
+    awaitState(status, null);
+  }
+
+  private void awaitState(ServerState.Status status, ServerState previous) throws Exception {
     long deadline = System.currentTimeMillis() + 5000;
+    ServerState current = PS3NetService.getState().getValue();
     while (System.currentTimeMillis() < deadline) {
-      if (PS3NetService.getState().getValue().status == status) return;
+      if (current.status == status && current != previous) return;
       Thread.sleep(20);
+      current = PS3NetService.getState().getValue();
     }
-    assertEquals(status, PS3NetService.getState().getValue().status);
+    assertEquals(status, current.status);
+    assertNotSame("The server must publish a new state", previous, current);
   }
 
   @Before
@@ -141,10 +148,11 @@ public class ServerLifecycleTest {
       });
       InstrumentationRegistry.getInstrumentation().waitForIdleSync();
       assertConnectionResponds(client);
+      ServerState beforeRestart = PS3NetService.getState().getValue();
       onMain(() -> PS3NetService.restart(context));
       // The old accepted socket must be closed even if the client stays idle.
       assertEquals(-1, client.getInputStream().read());
-      awaitState(ServerState.Status.RUNNING);
+      awaitState(ServerState.Status.RUNNING, beforeRestart);
       try (Socket replacement = new Socket("127.0.0.1", port)) {
         replacement.setSoTimeout(3000);
         assertConnectionResponds(replacement);

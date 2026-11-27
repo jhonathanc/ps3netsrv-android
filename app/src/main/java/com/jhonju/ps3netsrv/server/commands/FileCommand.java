@@ -9,7 +9,6 @@ import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.DocumentFileCustom;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
-import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
@@ -58,7 +57,7 @@ public abstract class FileCommand extends AbstractCommand {
   }
 
   protected String receivePath() throws IOException, PS3NetSrvException {
-    ByteBuffer buffer = BinaryUtils.readCommandData(ctx.getInputStream(), this.filePathLength);
+    ByteBuffer buffer = ctx.readRequestData(this.filePathLength);
     if (buffer == null) {
       sendPathError();
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_receiving_filename));
@@ -168,7 +167,8 @@ public abstract class FileCommand extends AbstractCommand {
             }
           
             if (targetFile.exists()) {
-              files.add(firstOnly ? FileCustom.openMetadata(targetFile) : new FileCustom(targetFile));
+              files.add(firstOnly ? FileCustom.openMetadata(targetFile, ctx.getAndroidContext())
+                  : new FileCustom(targetFile, ctx.getAndroidContext()));
             }
           } catch (IOException e) {
             FileLogger.logError("Error resolving canonical path", e);
@@ -184,24 +184,21 @@ public abstract class FileCommand extends AbstractCommand {
   }
 
   private DocumentFile findFileSafely(DocumentFile parent, String name) {
-    if (parent == null)
-      return null;
+    if (parent == null) return null;
 
-    // Fast path: Try direct lookup
-    DocumentFile file = parent.findFile(name);
-    if (file != null && file.exists()) {
-      return file;
-    }
-
-    // Slow path: Iterate to find match (ignoring case)
-    // This handles Android 14 SAF issues where findFile might fail or case differs
-    DocumentFile[] files = parent.listFiles();
-    for (DocumentFile f : files) {
-      String fileName = f.getName();
-      if (fileName != null && fileName.equalsIgnoreCase(name)) {
-        return f;
+    // DocumentFile.findFile also lists the directory. Keep the first case-insensitive match
+    // while looking for the first exact match from the same provider response.
+    DocumentFile fallback = null;
+    boolean sawExactMatch = false;
+    for (DocumentFile child : parent.listFiles()) {
+      String childName = child.getName();
+      if (!name.equalsIgnoreCase(childName)) continue;
+      if (fallback == null) fallback = child;
+      if (!sawExactMatch && name.equals(childName)) {
+        sawExactMatch = true;
+        if (child.exists()) return child;
       }
     }
-    return null;
+    return fallback;
   }
 }

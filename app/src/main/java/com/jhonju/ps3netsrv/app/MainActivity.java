@@ -31,6 +31,7 @@ public class MainActivity extends AppCompatActivity {
             savedInstanceState = null;
         }
         super.onCreate(savedInstanceState);
+        PS3NetService.configureDiagnostics(this);
         currentLanguage = LocaleHelper.getLanguage(this);
         setContentView(R.layout.activity_main);
         // setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);

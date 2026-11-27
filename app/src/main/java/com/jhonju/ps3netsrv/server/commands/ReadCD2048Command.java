@@ -31,6 +31,10 @@ public class ReadCD2048Command extends AbstractCommand {
     if (files == null || files.isEmpty()) {
       throw new IOException(ctx.getAndroidContext().getString(R.string.error_file_null));
     }
+    if (sectorCount == 0) {
+      ctx.getOutputStream().flush();
+      return;
+    }
     IFile file = files.iterator().next();
     int sectorSize = ctx.getCdSectorSize().cdSectorSize;
     long offset = (startSector & 0xffffffffL) * sectorSize + ctx.getCdDataOffset();

@@ -11,8 +11,10 @@ import com.jhonju.ps3netsrv.server.commands.GetDirSizeCommand;
 import com.jhonju.ps3netsrv.server.commands.IResult;
 import com.jhonju.ps3netsrv.server.commands.OpenDirCommand;
 import com.jhonju.ps3netsrv.server.commands.OpenFileCommand;
+import com.jhonju.ps3netsrv.server.commands.ReadCD2048Command;
 import com.jhonju.ps3netsrv.server.commands.ReadDirEntryCommand;
 import com.jhonju.ps3netsrv.server.commands.ReadDirEntryCommandV2;
+import com.jhonju.ps3netsrv.server.commands.ReadFileCommand;
 import com.jhonju.ps3netsrv.server.commands.ReadFileCriticalCommand;
 import com.jhonju.ps3netsrv.server.commands.StatFileCommand;
 import com.jhonju.ps3netsrv.server.io.*;
@@ -265,6 +267,26 @@ public class ModernizationRegressionTest extends TestSupport {
     check(invalid.cleared(), "Redump clears the parser buffer on invalid hex");
   }
 
+  static void lazyReadBuffer(Path base) throws Exception {
+    Path path = base.resolve("buffer.bin");
+    Files.write(path, new byte[]{42});
+    MemorySocket socket = new MemorySocket("");
+    try (Context ctx = context(socket)) {
+      ctx.setFile(Collections.singleton(new FileCustom(path.toFile())));
+      check(field(ctx, "outputBuffer") == null, "opening a connection and file leaves the read buffer unallocated");
+      new ReadFileCommand(ctx, 0, 0).executeTask();
+      new ReadFileCriticalCommand(ctx, 0, 0).executeTask();
+      new ReadCD2048Command(ctx, 0, 0).executeTask();
+      check(field(ctx, "outputBuffer") == null && Arrays.equals(socket.output.toByteArray(), new byte[4]),
+          "empty reads preserve their replies without allocating the read buffer");
+      new ReadFileCommand(ctx, 1, 0).executeTask();
+      Object buffer = field(ctx, "outputBuffer");
+      new ReadFileCriticalCommand(ctx, 1, 0).executeTask();
+      check(buffer != null && buffer == field(ctx, "outputBuffer"),
+          "normal and critical reads reuse the same lazily allocated buffer");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     Path base = Files.createTempDirectory(Paths.get(args[0]), "modernization-");
     wireFormats();
@@ -274,5 +296,6 @@ public class ModernizationRegressionTest extends TestSupport {
     independentReadAndDirectoryState(base);
     directoryEntryIteration(base);
     redumpKeyParsing();
+    lazyReadBuffer(base);
   }
 }

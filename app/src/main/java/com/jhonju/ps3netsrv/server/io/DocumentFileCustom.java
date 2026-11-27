@@ -269,7 +269,7 @@ public class DocumentFileCustom implements IFile {
   private byte[] getKeyFromDocumentFile(DocumentFile file) throws IOException {
     try (InputStream is = contentResolver.openInputStream(file.getUri())) {
       if (is == null) throw new IOException("Provider returned no input stream");
-      return EncryptionKeyHelper.parseKeyFromStream(is);
+      return EncryptionKeyHelper.parseKeyFromStream(is, androidContext);
     }
   }
 

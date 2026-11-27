@@ -22,8 +22,10 @@ public class DocumentFile {
   public Uri getUri() { return Uri.parse(file.getAbsolutePath()); }
   public DocumentFile getParentFile() { return single || file.getParentFile()==null ? null : new DocumentFile(file.getParentFile()); }
   public DocumentFile findFile(String name) {
-    if(single) throw new UnsupportedOperationException();
-    File child=new File(file,name); return child.exists() ? new DocumentFile(child) : null;
+    for (DocumentFile child : listFiles()) {
+      if (name.equals(child.getName())) return child;
+    }
+    return null;
   }
   public DocumentFile[] listFiles() {
     if(single) throw new UnsupportedOperationException();

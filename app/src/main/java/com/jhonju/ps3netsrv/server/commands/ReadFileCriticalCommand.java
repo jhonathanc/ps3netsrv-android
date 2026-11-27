@@ -26,9 +26,13 @@ public class ReadFileCriticalCommand extends ReadFileCommand {
     if (files == null || files.isEmpty()) {
       throw new IOException(ctx.getAndroidContext().getString(R.string.error_no_file_open));
     }
+    OutputStream os = ctx.getOutputStream();
+    if (remaining == 0) {
+      os.flush();
+      return;
+    }
     IFile file = files.iterator().next();
     byte[] buffer = ctx.getOutputBuffer();
-    OutputStream os = ctx.getOutputStream();
     long position = offset;
     while (remaining > 0) {
       int wanted = (int) Math.min(remaining, buffer.length);

@@ -21,9 +21,11 @@ root priority and traversal, multipart ISO reads, virtual ISO payloads, aligned
 Redump decryption, settings migration, IP filters, and concurrent admission
 (100 rounds of 32 clients with limit 1, plus unlimited and limit 3).
 
-A real TCP session opens a file, pauses beyond an accelerated idle deadline,
-then verifies exact critical-read bytes and cleanup after disconnect. Mounted
-connections must remain usable while idle; stopping the server still closes them.
+Real TCP sessions check the shared receive deadline for partial headers, paths,
+and uploads, as well as connection cleanup after unsupported commands. A separate
+test leaves a disc mounted beyond the same shortened request deadline and then
+verifies exact critical-read bytes. Mounted connections can remain idle between
+commands and close when the server stops.
 
 Virtual directory mounts exercise the actual OPEN_FILE and critical-read commands
 with `/***DVD***/PKG` and `/***PS3***/GAMES/...`, including SAF roots, ISO 9660

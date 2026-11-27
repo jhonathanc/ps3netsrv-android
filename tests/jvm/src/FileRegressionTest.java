@@ -290,6 +290,23 @@ public class FileRegressionTest extends TestSupport {
     }
     check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO closes every cached payload handle");
   }
+
+  static void safLookupListsEachDirectoryOnce(Path base) throws Exception {
+    Path root = directory(base, "saf-path-lookup");
+    Path child = directory(root, "Games");
+    Files.write(child.resolve("Game.bin"), new byte[]{42});
+    String path = "/games/game.bin";
+    int listCalls = DocumentFile.listFilesCalls;
+    try (Context ctx = context(new MemorySocket(path), "content:" + root)) {
+      Set<IFile> files = new ProbeCommand(ctx, path).resolve();
+      ctx.setFile(files);
+      check(files.size() == 1 && "Game.bin".equals(files.iterator().next().getName()),
+          "SAF lookup returns the original display name after a case-insensitive match");
+      check(DocumentFile.listFilesCalls - listCalls == 2,
+          "SAF lookup lists each directory once during case-insensitive path resolution");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     Path base=Files.createTempDirectory(Paths.get(args[0]),"files-");
     Path first=directory(base,"first"),second=directory(base,"first-backup");
@@ -402,6 +419,7 @@ public class FileRegressionTest extends TestSupport {
       }
     }
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
+    safLookupListsEachDirectoryOnce(base);
     virtualDirectoryMounts(base);
     longVirtualNames(base);
     virtualIsoReadHandles(base);

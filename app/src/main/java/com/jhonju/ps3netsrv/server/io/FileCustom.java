@@ -1,5 +1,7 @@
 package com.jhonju.ps3netsrv.server.io;
 
+import android.content.Context;
+
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DKEY_EXT;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DOT_STR;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.ISO_EXTENSION;
@@ -31,6 +33,7 @@ public class FileCustom implements IFile {
   private final File file;
   private final File treeRoot;
   private final boolean openContent;
+  private final Context androidContext;
   private FileCustom openedFile;
   private boolean closed;
   private final SecretKeySpec decryptionKey;
@@ -52,28 +55,33 @@ public class FileCustom implements IFile {
   }
 
   public FileCustom(File file) throws IOException {
-    this(file, true);
+    this(file, null);
+  }
+
+  public FileCustom(File file, Context androidContext) throws IOException {
+    this(file, true, null, androidContext);
   }
 
   public static FileCustom openMetadata(File file) throws IOException {
-    return new FileCustom(file, false);
+    return openMetadata(file, null);
+  }
+
+  public static FileCustom openMetadata(File file, Context androidContext) throws IOException {
+    return new FileCustom(file, false, null, androidContext);
   }
 
   /** An independent wrapper whose descendants stay inside this directory. */
   public FileCustom scopedToTree() throws IOException {
     File root = file.getCanonicalFile();
-    return new FileCustom(root, false, root);
+    return new FileCustom(root, false, root, androidContext);
   }
 
   // Directory entries expose metadata without keeping every file descriptor open.
-  private FileCustom(File file, boolean openContent) throws IOException {
-    this(file, openContent, null);
-  }
-
-  private FileCustom(File file, boolean openContent, File treeRoot) throws IOException {
+  private FileCustom(File file, boolean openContent, File treeRoot, Context androidContext) throws IOException {
     this.file = file;
     this.treeRoot = treeRoot;
     this.openContent = openContent;
+    this.androidContext = androidContext;
     if (openContent && !isTreePath(file)) throw new IOException("File is outside the mounted directory");
     byte[] encryptionKey = null;
     EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
@@ -197,9 +205,9 @@ public class FileCustom implements IFile {
     return decryptionKey;
   }
 
-  private static byte[] getKeyFromDocumentFile(File file) throws IOException {
+  private byte[] getKeyFromDocumentFile(File file) throws IOException {
     try (FileInputStream fis = new FileInputStream(file)) {
-      return EncryptionKeyHelper.parseKeyFromStream(fis);
+      return EncryptionKeyHelper.parseKeyFromStream(fis, androidContext);
     }
   }
 
@@ -269,7 +277,7 @@ public class FileCustom implements IFile {
     List<IFile> files = new ArrayList<>(children.length);
     for (File child : children) {
       // Exclude all symbolic links, including links back to an ancestor in the mounted tree.
-      if (isTreePath(child)) files.add(new FileCustom(child, false, treeRoot));
+      if (isTreePath(child)) files.add(new FileCustom(child, false, treeRoot, androidContext));
     }
     return files.toArray(new IFile[0]);
   }
@@ -296,22 +304,24 @@ public class FileCustom implements IFile {
 
   @Override
   public IFile findFile(String fileName) throws IOException {
-    if (treeRoot == null) return new FileCustom(new File(file.getCanonicalPath() + "/" + fileName));
+    if (treeRoot == null) {
+      return new FileCustom(new File(file.getCanonicalPath() + "/" + fileName), androidContext);
+    }
     IFile.requireChildName(fileName);
     File child = new File(file, fileName);
-    return isTreePath(child) && child.exists() ? new FileCustom(child, false, treeRoot) : null;
+    return isTreePath(child) && child.exists() ? new FileCustom(child, false, treeRoot, androidContext) : null;
   }
 
   @Override
   public IFile openReadHandle() throws IOException {
-    return new FileCustom(file, true, treeRoot);
+    return new FileCustom(file, true, treeRoot, androidContext);
   }
 
   @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
     if (closed) throw new IOException("File is closed");
     if (!openContent) {
-      if (openedFile == null) openedFile = new FileCustom(file, true, treeRoot);
+      if (openedFile == null) openedFile = new FileCustom(file, true, treeRoot, androidContext);
       return openedFile.read(buffer, offset, length, position);
     }
     if (randomAccessFile == null) throw new IOException("Not a regular file");

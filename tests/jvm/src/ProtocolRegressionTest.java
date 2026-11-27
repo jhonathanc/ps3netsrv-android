@@ -65,12 +65,20 @@ public class ProtocolRegressionTest extends TestSupport {
       ContextHandler worker=new ContextHandler(accepted,Collections.singletonList(base.toString()),
           new android.content.ContentResolver(),(t,e)->{},new android.content.Context());
       check(worker.startIfCapacity(1),"worker reserves connection slot");
-      byte[] path="/small.bin".getBytes("UTF-8");
       OutputStream out=client.getOutputStream();
+      DataInputStream in = new DataInputStream(client.getInputStream());
+      byte[] missing = "/missing.iso".getBytes("UTF-8");
+      out.write(ByteBuffer.allocate(16).putShort((short) 0x1224).putShort((short) missing.length).array());
+      out.write(missing);
+      out.flush();
+      check(in.readLong() == -1 && in.readLong() == -1, "missing OPEN_FILE returns the existing error response");
+
+      byte[] path="/small.bin".getBytes("UTF-8");
       out.write(ByteBuffer.allocate(16).putShort((short)0x1224).putShort((short)path.length).array());
       out.write(path);out.flush();
-      byte[] reply=new byte[16];new DataInputStream(client.getInputStream()).readFully(reply);
-      check(ByteBuffer.wrap(reply).getLong()==3,"socket OPEN_FILE preserves length response");
+      byte[] reply = new byte[16];
+      in.readFully(reply);
+      check(ByteBuffer.wrap(reply).getLong() == 3, "the same session can OPEN_FILE following an error");
       out.write(ByteBuffer.allocate(16).putShort((short)0x1225).putShort((short)0).putInt(8).putLong(0).array());out.flush();
       check(client.getInputStream().read()==-1,"incomplete critical reply closes actual TCP connection");
       worker.join(3000);

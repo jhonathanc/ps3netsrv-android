@@ -26,9 +26,11 @@ then verifies exact critical-read bytes and cleanup after disconnect. Mounted
 connections must remain usable while idle; stopping the server still closes them.
 
 Virtual directory mounts exercise the actual OPEN_FILE and critical-read commands
-with `/***DVD***/PKG` and `/***PS3***/GAMES/...`, including SAF roots, ISO9660
-descriptors, package payloads, explicit DVD/PS3 selection, trailing NUL paths and
-failure replies for invalid sources. Plain GAMES paths retain automatic detection.
+with `/***DVD***/PKG` and `/***PS3***/GAMES/...`, including SAF roots, ISO 9660
+and Joliet descriptors, package payloads, explicit DVD/PS3 selection, trailing NUL
+paths and failure replies for invalid sources. Plain GAMES paths retain automatic
+detection. Joliet checks cover Unicode names, path tables, unique aliases for
+long names and metadata reuse from the SAF scan.
 
 These tests do not replace an Android APK build, Android lint, or device testing.
 Changing the stub SDK level exercises guarded branches, not the Android runtime.

@@ -13,7 +13,7 @@ This is an Android implementation of the `ps3netsrv` server, allowing you to str
 ## Features
 
 - **Digital Media Streaming:** Stream PS3 ISOs and media files over the local network (WebMAN MOD / multiMAN compatible).
-- **Virtual ISO Support:** Stream game folders (JB format) directly as virtual ISOs. The server dynamically generates the ISO 9660 structure.
+- **Virtual ISO Support:** Stream game folders (JB format) directly as virtual ISOs with ISO 9660 and Joliet metadata.
 - **Multipart ISO Support:** Seamlessly handle split ISO files (e.g., .iso.0, .iso.1) as a single file.
 - **Multiple Folders:** Support for serving files from multiple directories on your device.
 - **Ordered Priority:** If a file exists in multiple folders, the one in the first listed folder takes priority.
@@ -70,7 +70,7 @@ To ensure your games are recognized correctly, you must organize them into speci
 #### Virtual ISO (JB Folders)
 You don't need to convert your "JB format" folders (the ones with `PS3_GAME` inside) to ISO. Just place them in the `GAMES` folder. PS3NetSrv for Android will automatically present them to the PS3 as virtual ISOs.
 
-Virtual ISOs use ASCII identifiers. Names outside ASCII appear under escaped aliases. Mounting fails if two identifiers would collide or a name exceeds the ISO directory record limit.
+Virtual ISOs keep ASCII identifiers in the primary ISO 9660 tree. Joliet preserves Unicode names and letter case within its limits. The server assigns distinct aliases when a name needs escaping, exceeds the format limits, or would collide with another entry.
 
 #### Multipart ISOs (Split Files)
 If you have large ISO files split into parts (e.g., to fit on FAT32), the server handles them automatically. Ensure they follow this naming convention:

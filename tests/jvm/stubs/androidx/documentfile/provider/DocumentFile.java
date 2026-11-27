@@ -3,6 +3,9 @@ import android.content.*;
 import android.net.Uri;
 import java.io.*;
 public class DocumentFile {
+  public static int lengthCalls;
+  public static int lastModifiedCalls;
+  public static int listFilesCalls;
   private final File file;
   public DocumentFile(File file) { this.file=file; }
   public static DocumentFile fromTreeUri(Context ctx,Uri uri) { return new DocumentFile(ContentResolver.file(uri)); }
@@ -11,13 +14,14 @@ public class DocumentFile {
   public boolean isFile() { return file.isFile(); }
   public boolean isDirectory() { return file.isDirectory(); }
   public boolean delete() { return file.delete(); }
-  public long length() { return file.length(); }
-  public long lastModified() { return file.lastModified(); }
+  public long length() { lengthCalls++; return file.length(); }
+  public long lastModified() { lastModifiedCalls++; return file.lastModified(); }
   public String getName() { return file.getName(); }
   public Uri getUri() { return Uri.parse(file.getAbsolutePath()); }
   public DocumentFile getParentFile() { return file.getParentFile()==null ? null : new DocumentFile(file.getParentFile()); }
   public DocumentFile findFile(String name) { File child=new File(file,name); return child.exists() ? new DocumentFile(child) : null; }
   public DocumentFile[] listFiles() {
+    listFilesCalls++;
     File[] files=file.listFiles(); if(files==null)return new DocumentFile[0];
     DocumentFile[] result=new DocumentFile[files.length];
     for(int i=0;i<files.length;i++)result[i]=new DocumentFile(files[i]); return result;

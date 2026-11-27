@@ -9,6 +9,7 @@
     <string name="negativePortValue">Port kudu ana ing antarane 1024 lan 65535.</string>
     <string name="invalidPortValue">Port ora sah</string>
     <string name="invalidFolder">Folder ora sah</string>
+    <string name="shared_folder_unavailable">%1$s\nFolder sing dienggo bareng ora kasedhiya</string>
     <string name="saveSuccess">Setelan wis disimpen</string>
     <string name="save">Simpen</string>
     <string name="title_activity_settings">Setelan</string>

@@ -281,17 +281,13 @@ public class BinaryUtils {
       return null;
     }
 
-    // Extract D1 from offset 0xF80
-    byte[] d1 = new byte[ENCRYPTION_KEY_SIZE];
-    System.arraycopy(sec0sec1, _3K3Y_KEY_OFFSET, d1, 0, ENCRYPTION_KEY_SIZE);
-
     // Convert D1 to decryption key using AES encryption with the magic key/IV
     try {
       Cipher cipher = Cipher.getInstance("AES/CBC/NoPadding");
       SecretKeySpec keySpec = new SecretKeySpec(_3K3Y_D1_KEY, "AES");
       IvParameterSpec ivSpec = new IvParameterSpec(_3K3Y_D1_IV);
       cipher.init(Cipher.ENCRYPT_MODE, keySpec, ivSpec);
-      return cipher.doFinal(d1);
+      return cipher.doFinal(sec0sec1, _3K3Y_KEY_OFFSET, ENCRYPTION_KEY_SIZE);
     } catch (Exception e) {
       throw new IOException("Failed to convert D1 to key", e);
     }

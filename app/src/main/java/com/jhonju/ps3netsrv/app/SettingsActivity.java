@@ -20,19 +20,31 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
+import androidx.documentfile.provider.DocumentFile;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.app.components.SimpleFileChooser;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static androidx.core.content.PermissionChecker.PERMISSION_GRANTED;
 
 public class SettingsActivity extends AppCompatActivity {
 
     private SettingsViewModel viewModel;
+    private final ExecutorService folderCheckExecutor = Executors.newSingleThreadExecutor();
+    private Future<?> folderCheck;
+    private int folderCheckVersion;
+    private boolean checkingVisibleFolders;
 
     private SimpleFileChooser fileDialog;
 
@@ -93,7 +105,22 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        checkingVisibleFolders = true;
+        checkFolderAvailability(viewModel.getFolders().getValue());
+    }
+
+    @Override
+    protected void onPause() {
+        checkingVisibleFolders = false;
+        cancelFolderCheck();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        folderCheckExecutor.shutdownNow();
         if (isFinishing()) releaseUnsharedFolderPermissions();
         super.onDestroy();
     }
@@ -134,7 +161,10 @@ public class SettingsActivity extends AppCompatActivity {
                 max -> etMaximumClientsNumber.setText(String.valueOf(max)));
 
         viewModel.getIps().observe(this, ips -> renderRows(ipRows, ips, true));
-        viewModel.getFolders().observe(this, folders -> renderRows(folderRows, folders, false));
+        viewModel.getFolders().observe(this, folders -> {
+            renderRows(folderRows, folders, false);
+            if (checkingVisibleFolders) checkFolderAvailability(folders);
+        });
 
         viewModel.getListType().observe(this,
                 type -> {
@@ -150,6 +180,54 @@ public class SettingsActivity extends AppCompatActivity {
 
         viewModel.getLogCommands().observe(this,
                 cbLogCommands::setChecked);
+    }
+
+    private void cancelFolderCheck() {
+        folderCheckVersion++;
+        if (folderCheck != null) {
+            folderCheck.cancel(true);
+            folderCheck = null;
+        }
+    }
+
+    private void checkFolderAvailability(List<String> folders) {
+        cancelFolderCheck();
+        if (folders == null || folders.isEmpty()) return;
+
+        Context app = getApplicationContext();
+        List<String> paths = new ArrayList<>(folders);
+        int version = folderCheckVersion;
+        folderCheck = folderCheckExecutor.submit(() -> {
+            Set<String> unavailable = new HashSet<>();
+            for (String path : paths) {
+                if (Thread.currentThread().isInterrupted()) return;
+                if (!canReadShare(app, path)) unavailable.add(path);
+            }
+            runOnUiThread(() -> {
+                if (version != folderCheckVersion) return;
+                folderCheck = null;
+                for (int i = 0; i < paths.size(); i++) {
+                    String path = paths.get(i);
+                    TextView row = (TextView) folderRows.getChildAt(i);
+                    row.setText(unavailable.contains(path) ? getString(R.string.shared_folder_unavailable, path) : path);
+                }
+            });
+        });
+    }
+
+    private static boolean canReadShare(Context app, String path) {
+        try {
+            if (path.startsWith("content:")) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return false;
+                DocumentFile root = DocumentFile.fromTreeUri(app, Uri.parse(path));
+                return root != null && root.canRead();
+            }
+            File root = new File(path);
+            return root.canRead() && (root.isDirectory() || root.isFile());
+        } catch (RuntimeException e) {
+            // A missing provider, revoked grant, or malformed legacy URI is unavailable.
+            return false;
+        }
     }
 
     private void setupSaveButton() {

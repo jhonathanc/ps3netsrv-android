@@ -9,6 +9,7 @@
     <string name="negativePortValue">La porta deve essere compresa tra 1024 e 65535.</string>
     <string name="invalidPortValue">Porta non valida</string>
     <string name="invalidFolder">Cartella non valida</string>
+    <string name="shared_folder_unavailable">%1$s\nCartella condivisa non disponibile</string>
     <string name="saveSuccess">Le impostazioni sono state salvate</string>
     <string name="save">Salva</string>
     <string name="title_activity_settings">Impostazioni</string>

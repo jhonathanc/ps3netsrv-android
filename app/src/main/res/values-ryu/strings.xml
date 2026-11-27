@@ -12,6 +12,7 @@
     <string name="negativePortValue">ポートー1024以上、65535以下でぃなきりばなやびらん。</string>
     <string name="invalidPortValue">無効やるポート</string>
     <string name="invalidFolder">無効やるフォルダー</string>
+    <string name="shared_folder_unavailable">%1$s\n共有フォルダー使ーらりやびらん</string>
     <string name="saveSuccess">設定ぬたぶらりやびたん</string>
     <string name="save">保存</string>
     <string name="title_activity_settings">設定</string>

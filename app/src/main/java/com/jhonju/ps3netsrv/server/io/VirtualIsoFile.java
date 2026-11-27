@@ -1,9 +1,9 @@
 package com.jhonju.ps3netsrv.server.io;
 
 import android.os.Build;
+import android.provider.DocumentsContract;
 
 import androidx.annotation.RequiresApi;
-import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -62,7 +62,6 @@ public class VirtualIsoFile implements IFile {
 
   private final IFile rootFile;
 
-  private final android.content.Context context;
   private final String volumeName;
 
   // PS3 Mode fields
@@ -167,9 +166,11 @@ public class VirtualIsoFile implements IFile {
     if (rootDir == null) {
       throw new IOException("root dir should not be null");
     }
-    this.context = context;
     this.rootFile = rootDir;
     IFile scanRoot = rootDir instanceof FileCustom ? ((FileCustom) rootDir).scopedToTree() : rootDir;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && rootDir instanceof DocumentFileCustom) {
+      scanRoot = ((DocumentFileCustom) rootDir).forMount(context);
+    }
 
     // The original server uses the protocol prefix to select DVD or PS3 mode.
     String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(scanRoot);
@@ -194,6 +195,16 @@ public class VirtualIsoFile implements IFile {
     }
   }
 
+  /**
+   * Builds both directory hierarchies from one source scan. The primary ISO 9660 and Joliet
+   * descriptors each point to their own directory records and little- and big-endian path tables.
+   * Both sets of directory records point to the same file extents.
+   *
+   * <p>File offsets are first computed relative to the start of the payload area. After placing
+   * both sets of path tables and directory records on 2048-byte sector boundaries, that area's
+   * first sector is added to each file's relative offset. Only the metadata is stored in memory.
+   * File data is read from the source on demand, and the declared volume includes trailing padding.
+   */
   private void build(IFile scanRoot) throws IOException {
     allFiles = new ArrayList<>();
     DirList root = new DirList();
@@ -304,11 +315,7 @@ public class VirtualIsoFile implements IFile {
     bb.order(ByteOrder.LITTLE_ENDIAN);
   }
 
-  /*
-   * Abstracted scanDirectory to use IFile with DocumentFile optimization
-   */
   private void scanDirectory(IFile dir, DirList dirEntry, List<DirList> allDirs) throws IOException {
-    // Optimization for DocumentFileCustom to avoid slow listFiles()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && dir instanceof DocumentFileCustom) {
       scanDirectoryOptimized((DocumentFileCustom) dir, dirEntry, allDirs);
       return;
@@ -380,42 +387,11 @@ public class VirtualIsoFile implements IFile {
   @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
   private void scanDirectoryOptimized(DocumentFileCustom dir, DirList dirEntry, List<DirList> allDirs)
       throws IOException {
-    android.net.Uri currentUri = dir.documentFile.getUri();
-    String dirDocId = android.provider.DocumentsContract.getDocumentId(currentUri);
-
+    String dirDocId = DocumentsContract.getDocumentId(dir.documentFile.getUri());
     if (!visitedDocIds.add(dirDocId)) throw new IOException("Cycle in the mounted document tree");
 
-    android.content.ContentResolver resolver = context.getContentResolver();
-    List<IFile> filesList = new ArrayList<>();
-
-    String[] projection = new String[] {
-        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
-        android.provider.DocumentsContract.Document.COLUMN_SIZE
-    };
-
     try {
-      // Keep the TreeDocumentFile handles so nested folders and split files retain their parent.
-      Map<String, DocumentFile> documents = new HashMap<>();
-      for (DocumentFile child : dir.documentFile.listFiles()) {
-        documents.put(android.provider.DocumentsContract.getDocumentId(child.getUri()), child);
-      }
-      try (android.database.Cursor cursor = dir.queryChildren(projection)) {
-        DocumentFileCustom.requireCompleteChildren(cursor);
-        while (cursor.moveToNext()) {
-          DocumentFile child = documents.remove(cursor.getString(0));
-          String name = cursor.getString(1);
-          if (child == null || name == null) {
-            throw new IOException("Could not match document metadata in the mounted directory");
-          }
-          boolean directory = android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
-          filesList.add(new DocumentFileCustom(child, resolver, context, name, cursor.getLong(3), directory));
-        }
-        if (!documents.isEmpty()) throw new IOException("Mounted directory changed during listing");
-      }
-
-      scanEntries(filesList, dirEntry, allDirs);
+      scanEntries(dir.listChildrenForMount(), dirEntry, allDirs);
     } catch (RuntimeException e) {
       throw new IOException("Could not read mounted directory", e);
     } finally {

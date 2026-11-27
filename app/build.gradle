@@ -47,8 +47,8 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.3.1'
     implementation 'com.google.android.material:material:1.4.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.0.4'
-    implementation 'androidx.navigation:navigation-fragment:2.3.5'
-    implementation 'androidx.navigation:navigation-ui:2.3.5'
+    implementation 'androidx.documentfile:documentfile:1.0.0'
+    implementation 'androidx.fragment:fragment:1.3.6'
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.3.1'
     implementation 'androidx.lifecycle:lifecycle-livedata:2.3.1'
     testImplementation 'junit:junit:4.13.2'
@@ -57,6 +57,12 @@ dependencies {
     androidTestImplementation 'androidx.test:core:1.5.0'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
+
+    constraints {
+        // Preserve the versions selected before removing Navigation, including CustomView via DrawerLayout.
+        implementation 'androidx.drawerlayout:drawerlayout:1.1.1'
+        implementation 'androidx.transition:transition:1.3.0'
+    }
 
 }
 

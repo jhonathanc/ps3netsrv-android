@@ -234,6 +234,37 @@ public class ModernizationRegressionTest extends TestSupport {
     }
   }
 
+  static void redumpKeyParsing() throws Exception {
+    class KeyInput extends ByteArrayInputStream {
+      byte[] workBuffer;
+
+      KeyInput(byte[] data) { super(data); }
+
+      @Override
+      public synchronized int read(byte[] output, int offset, int length) {
+        workBuffer = output;
+        return super.read(output, offset, Math.min(3, length));
+      }
+
+      boolean cleared() {
+        return Arrays.equals(workBuffer, new byte[workBuffer.length]);
+      }
+    }
+
+    byte[] expected = {0x01, 0x23, 0x45, 0x67, (byte) 0x89, (byte) 0xab, (byte) 0xcd, (byte) 0xef,
+        (byte) 0xfe, (byte) 0xdc, (byte) 0xba, (byte) 0x98, 0x76, 0x54, 0x32, 0x10};
+    KeyInput raw = new KeyInput(expected);
+    KeyInput hex = new KeyInput(" \t0123456789aBCDefFEDCba9876543210\r\n".getBytes(StandardCharsets.US_ASCII));
+    check(Arrays.equals(expected, EncryptionKeyHelper.parseKeyFromStream(raw)) && raw.cleared(),
+        "Redump accepts fragmented raw keys and clears the parser buffer");
+    check(Arrays.equals(expected, EncryptionKeyHelper.parseKeyFromStream(hex)) && hex.cleared(),
+        "Redump accepts trimmed mixed-case hex keys and clears the parser buffer");
+
+    KeyInput invalid = new KeyInput("0123456789abcdeffedcba987654321g".getBytes(StandardCharsets.US_ASCII));
+    fails(IOException.class, () -> EncryptionKeyHelper.parseKeyFromStream(invalid), "Redump rejects invalid hex");
+    check(invalid.cleared(), "Redump clears the parser buffer on invalid hex");
+  }
+
   public static void main(String[] args) throws Exception {
     Path base = Files.createTempDirectory(Paths.get(args[0]), "modernization-");
     wireFormats();
@@ -242,5 +273,6 @@ public class ModernizationRegressionTest extends TestSupport {
     metadataBackedPayloadRead(base);
     independentReadAndDirectoryState(base);
     directoryEntryIteration(base);
+    redumpKeyParsing();
   }
 }

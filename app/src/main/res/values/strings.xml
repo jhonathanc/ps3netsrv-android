@@ -10,7 +10,6 @@
     <string name="app_name" translatable="false">ps3netsrv</string>
     <string name="action_settings">Settings</string>
     <!-- Strings used for fragments for navigation -->
-    <string name="first_fragment_label" translatable="false">First Fragment</string>
     <string name="second_fragment_label" translatable="false">Second Fragment</string>
     <string name="next">Next</string>
     <string name="previous">Previous</string>
@@ -24,6 +23,7 @@
     <string name="negativePortValue">Port must be between 1024 and 65535.</string>
     <string name="invalidPortValue">Invalid port</string>
     <string name="invalidFolder">Invalid folder</string>
+    <string name="shared_folder_unavailable">%1$s\nShared folder unavailable</string>
     <string name="saveSuccess">The settings have been saved</string>
     <string name="save">Save</string>
     <string name="title_activity_settings">Settings</string>

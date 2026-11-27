@@ -32,8 +32,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -66,12 +72,12 @@ public class DocumentFileCustom implements IFile {
   private long totalSize = 0;
 
   private final android.content.Context androidContext;
+  private final DocumentFileCustom mountedParent;
+  private Map<String, DocumentFileCustom> mountedChildren;
 
   public DocumentFileCustom(DocumentFile documentFile, ContentResolver contentResolver, android.content.Context context)
       throws IOException {
-    this.documentFile = documentFile;
-    this.contentResolver = contentResolver;
-    this.androidContext = context;
+    this(documentFile, contentResolver, context, null, null, null, null);
     init();
   }
 
@@ -83,13 +89,7 @@ public class DocumentFileCustom implements IFile {
   public DocumentFileCustom(DocumentFile documentFile, ContentResolver contentResolver, android.content.Context context,
       String name, long size,
       boolean isDir, boolean initNow) {
-    this.documentFile = documentFile;
-    this.contentResolver = contentResolver;
-    this.cachedName = name;
-    this.cachedSize = size;
-    this.cachedIsDir = isDir;
-    this.androidContext = context;
-    this.isInitialized = false;
+    this(documentFile, contentResolver, context, name, size, isDir, null);
     if (initNow) {
       try {
         init();
@@ -97,6 +97,17 @@ public class DocumentFileCustom implements IFile {
         FileLogger.logError(e);
       }
     }
+  }
+
+  private DocumentFileCustom(DocumentFile documentFile, ContentResolver contentResolver, android.content.Context context,
+      String name, Long size, Boolean isDir, DocumentFileCustom mountedParent) {
+    this.documentFile = documentFile;
+    this.contentResolver = contentResolver;
+    this.cachedName = name;
+    this.cachedSize = size;
+    this.cachedIsDir = isDir;
+    this.androidContext = context;
+    this.mountedParent = mountedParent;
   }
 
   private void init() throws IOException {
@@ -125,7 +136,7 @@ public class DocumentFileCustom implements IFile {
           // Directory scans already supplied metadata for ordinary game assets.
           // Only ISO images need parent lookups and disc-encryption detection.
           boolean isIsoFile = fileName != null && fileName.toLowerCase(Locale.US).endsWith(ISO_EXTENSION);
-          DocumentFile parent = isIsoFile ? documentFile.getParentFile() : null;
+          DocumentFileCustom parent = isIsoFile ? getParentDocument() : null;
           String parentName = parent == null ? null : parent.getName();
           boolean isInPS3ISOFolder = parentName != null && parentName.equalsIgnoreCase(PS3ISO_FOLDER_NAME);
 
@@ -164,20 +175,18 @@ public class DocumentFileCustom implements IFile {
       if (encryptionKey != null) {
         this.decryptionKey = new SecretKeySpec(encryptionKey, "AES");
         this.encryptionType = detectedEncryptionType;
-        Arrays.fill(encryptionKey, (byte) 0);
       } else {
         this.decryptionKey = null;
         this.encryptionType = EEncryptionType.NONE;
       }
       this.regionInfos = regions != null ? regions : new PS3RegionInfo[0];
       this.isInitialized = true;
-
-      if (sec0sec1 != null) {
-        Arrays.fill(sec0sec1, (byte) 0);
-      }
     } catch (IOException | RuntimeException | Error e) {
       close();
       throw e;
+    } finally {
+      if (encryptionKey != null) Arrays.fill(encryptionKey, (byte) 0);
+      if (sec0sec1 != null) Arrays.fill(sec0sec1, (byte) 0);
     }
   }
 
@@ -196,7 +205,7 @@ public class DocumentFileCustom implements IFile {
     totalSize = partSize;
 
     // Find sibling parts (.iso.1, .iso.2, ...) in the parent directory
-    DocumentFile parent = documentFile.getParentFile();
+    DocumentFileCustom parent = getParentDocument();
     if (parent == null)
       return;
 
@@ -206,19 +215,19 @@ public class DocumentFileCustom implements IFile {
 
     for (int i = 1; i < MAX_ISO_PARTS; i++) {
       String partName = baseName + i;
-      DocumentFile partDoc = parent.findFile(partName);
+      DocumentFileCustom partDoc = parent.findRelatedDocument(partName);
       if (partDoc == null || !partDoc.exists() || !partDoc.isFile())
         break;
 
       try {
-        ParcelFileDescriptor partPfd = contentResolver.openFileDescriptor(partDoc.getUri(), READ_ONLY_MODE);
+        ParcelFileDescriptor partPfd = contentResolver.openFileDescriptor(partDoc.documentFile.getUri(), READ_ONLY_MODE);
         FileInputStream partFis = new FileInputStream(partPfd.getFileDescriptor());
         FileChannel partChannel = partFis.getChannel();
 
         partPfds[i] = partPfd;
         partStreams[i] = partFis;
         partChannels[i] = partChannel;
-        totalSize += partDoc.length();
+        totalSize += partDoc.storageLength();
         partCount++;
       } catch (IOException e) {
         FileLogger.logError("Error opening multipart ISO part: " + partName, e);
@@ -230,26 +239,26 @@ public class DocumentFileCustom implements IFile {
     cachedSize = totalSize;
   }
 
-  private byte[] getRedumpKey(DocumentFile parent, String fileName) throws IOException {
+  private byte[] getRedumpKey(DocumentFileCustom parent, String fileName) throws IOException {
     byte[] decryptionKey = null;
     if (parent != null) {
       String parentName = parent.getName();
       if (parentName != null && parentName.equalsIgnoreCase(PS3ISO_FOLDER_NAME)) {
         int pos = fileName == null ? -1 : fileName.lastIndexOf(DOT_STR);
         if (pos >= 0 && fileName.substring(pos).equalsIgnoreCase(ISO_EXTENSION)) {
-          DocumentFile documentFileAux = parent.findFile(fileName.substring(0, pos) + DKEY_EXT);
+          DocumentFileCustom documentFileAux = parent.findRelatedDocument(fileName.substring(0, pos) + DKEY_EXT);
           if (documentFileAux == null || documentFileAux.isDirectory()) {
-            documentFileAux = parent.getParentFile();
+            documentFileAux = parent.getParentDocument();
             if (documentFileAux != null) {
-              documentFileAux = documentFileAux.findFile(REDKEY_FOLDER_NAME);
+              documentFileAux = documentFileAux.findRelatedDocument(REDKEY_FOLDER_NAME);
               if (documentFileAux != null && documentFileAux.isDirectory()) {
                 documentFileAux = documentFileAux
-                    .findFile(fileName.substring(0, fileName.lastIndexOf(DOT_STR)) + DKEY_EXT);
+                    .findRelatedDocument(fileName.substring(0, pos) + DKEY_EXT);
               }
             }
           }
           if (documentFileAux != null && documentFileAux.isFile()) {
-            decryptionKey = getKeyFromDocumentFile(documentFileAux);
+            decryptionKey = getKeyFromDocumentFile(documentFileAux.documentFile);
           }
         }
       }
@@ -316,6 +325,53 @@ public class DocumentFileCustom implements IFile {
     }
   }
 
+  DocumentFileCustom forMount(android.content.Context context) {
+    // The caller's original handle may be reused after this mount is closed.
+    return new DocumentFileCustom(documentFile, contentResolver, context, cachedName, cachedSize, cachedIsDir, null);
+  }
+
+  @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
+  List<IFile> listChildrenForMount() throws IOException {
+    Uri parentUri = documentFile.getUri();
+    Set<String> documentIds = new HashSet<>();
+    Map<String, DocumentFileCustom> byName = new HashMap<>();
+    List<IFile> children = new ArrayList<>();
+    try (Cursor cursor = queryChildren(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE)) {
+      requireCompleteChildren(cursor);
+      while (cursor.moveToNext()) {
+        String id = cursor.getString(0);
+        String name = cursor.getString(1);
+        if (id == null || name == null || !documentIds.add(id)) {
+          throw new IOException("Invalid document metadata in the mounted directory");
+        }
+        Uri uri = DocumentsContract.buildDocumentUriUsingTree(parentUri, id);
+        // A single document preserves the full grant URI. Track its parent explicitly for related files.
+        DocumentFile document = DocumentFile.fromSingleUri(androidContext, uri);
+        boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+        DocumentFileCustom child = new DocumentFileCustom(document, contentResolver, androidContext, name,
+            cursor.getLong(3), directory, this);
+        byName.putIfAbsent(name, child);
+        children.add(child);
+      }
+    }
+    mountedChildren = byName;
+    return children;
+  }
+
+  private DocumentFileCustom getParentDocument() {
+    if (mountedParent != null) return mountedParent;
+    DocumentFile parent = documentFile.getParentFile();
+    return parent == null ? null : new DocumentFileCustom(parent, contentResolver, androidContext, null, null, null, null);
+  }
+
+  private DocumentFileCustom findRelatedDocument(String name) {
+    if (mountedChildren != null) return mountedChildren.get(name);
+    DocumentFile child = documentFile.findFile(name);
+    return child == null ? null : new DocumentFileCustom(child, contentResolver, androidContext, null, null, null, null);
+  }
+
   @Override
   public long length() {
     if (isMultipart) {
@@ -324,14 +380,14 @@ public class DocumentFileCustom implements IFile {
     String name = getName();
     if (!isInitialized && isFile() && name != null
         && name.toLowerCase(Locale.US).endsWith(MULTIPART_ISO_SUFFIX)) {
-      long size = documentFile.length();
-      DocumentFile parent = documentFile.getParentFile();
+      long size = mountedParent == null ? documentFile.length() : cachedSize;
+      DocumentFileCustom parent = getParentDocument();
       if (parent != null) {
         String base = name.substring(0, name.length() - 1);
         for (int i = 1; i < MAX_ISO_PARTS; i++) {
-          DocumentFile part = parent.findFile(base + i);
+          DocumentFileCustom part = parent.findRelatedDocument(base + i);
           if (part == null || !part.isFile()) break;
-          size += part.length();
+          size += part.mountedParent == null ? part.storageLength() : part.cachedSize;
         }
       }
       return size;
@@ -394,7 +450,7 @@ public class DocumentFileCustom implements IFile {
   @Override
   public IFile openReadHandle() {
     return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), storageLength(),
-        isDirectory());
+        isDirectory(), mountedParent);
   }
 
   @Override

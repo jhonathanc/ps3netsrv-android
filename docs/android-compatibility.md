@@ -51,10 +51,10 @@ devices, especially with an unshrunk debug APK.
 ## Compatibility branches that remain necessary
 
 Desugaring does not backport Android framework APIs. Keep the guards for
-document-tree selection (21), persistable URI permissions (19), network
-callbacks (21), process network binding (23), notification channels (26) and
-locale configuration APIs (17/24). AndroidX can wrap some framework differences
-but cannot provide document providers or network callbacks on older Android.
+document-tree selection (21), persistable URI permissions (19), network queries
+through `ConnectivityManager` (21), notification channels (26) and locale
+configuration APIs (17/24). Older Android versions enumerate local interfaces
+with `NetworkInterface`. Android manages the process's network routing.
 
 The standard desugaring library used here does not provide
 `java.nio.charset.StandardCharsets`. The small cached charset helper is

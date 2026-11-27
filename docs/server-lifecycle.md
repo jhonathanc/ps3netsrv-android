@@ -85,3 +85,10 @@ For screen locking and prolonged idle, validate on a device with Android 6+:
 
 Repeat lifecycle checks on API 14, API 21 and a current Android version; emulator
 or host tests cannot validate a physical device's Wi-Fi sleep behavior.
+
+To measure recovery from a lost client, set the server's connection limit to one
+and mount a disc on a PS3. Disconnect the PS3's network link while leaving the
+server online. From another LAN device, attempt to open a NETISO session until
+the server accepts it and record how long that took. The TCP keepalive interval
+depends on the Android device. Repeat with the PS3 connected and idle to verify
+that the mounted disc still reads after the same interval.

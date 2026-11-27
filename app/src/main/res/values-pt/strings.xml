@@ -11,6 +11,7 @@
     <string name="negativePortValue">A porta deve estar entre 1024 e 65535.</string>
     <string name="invalidPortValue">Porta inválida</string>
     <string name="invalidFolder">Pasta inválida</string>
+    <string name="shared_folder_unavailable">%1$s\nPasta compartilhada indisponível</string>
     <string name="saveSuccess">As configurações foram salvas</string>
     <string name="save">Salvar</string>
     <string name="title_activity_settings">Configurações</string>

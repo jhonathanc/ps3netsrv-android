@@ -249,6 +249,8 @@ public class FileRegressionTest extends TestSupport {
     }
     Files.write(nested.resolve("joined.bin.66600"), new byte[]{41, 42});
     Files.write(nested.resolve("joined.bin.66601"), new byte[]{43});
+    Files.write(nested.resolve("split.iso.0"), new byte[]{51, 52});
+    Files.write(nested.resolve("split.iso.1"), new byte[]{53});
     int previousSdk = android.os.Build.VERSION.SDK_INT;
     android.os.Build.VERSION.SDK_INT = 21;
     android.content.Context app = new android.content.Context();
@@ -260,10 +262,10 @@ public class FileRegressionTest extends TestSupport {
     try (IFile source = new DocumentFileCustom(document, resolver, app);
          VirtualIsoFile iso = new VirtualIsoFile(source, app, false)) {
       check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO scans without opening payload handles");
-      check(resolver.queryCount == 2 && DocumentFile.listFilesCalls - listFilesCalls == 2
+      check(resolver.queryCount == 2 && DocumentFile.listFilesCalls == listFilesCalls
           && DocumentFile.lengthCalls == lengthCalls
           && DocumentFile.lastModifiedCalls == lastModifiedCalls,
-          "both ISO hierarchies reuse the SAF scan without per-entry size or mtime calls");
+          "both ISO hierarchies share one provider query per directory with no extra metadata calls");
       List<?> entries = (List<?>) field(iso, "allFiles");
       byte[] one = new byte[1];
       long firstOffset = (Long) field(entries.get(0), "startOffset");
@@ -278,6 +280,11 @@ public class FileRegressionTest extends TestSupport {
       long joinedOffset = (Long) field(entries.get(24), "startOffset");
       check(iso.read(joined, joinedOffset) == 3 && Arrays.equals(joined, new byte[]{41, 42, 43}),
           "virtual ISO assembles split files in nested SAF directories");
+      long splitOffset = (Long) field(entries.get(25), "startOffset");
+      check(iso.read(joined, splitOffset) == 3 && Arrays.equals(joined, new byte[]{51, 52, 53}),
+          "virtual ISO finds the sibling of an ISO part in a nested SAF directory");
+      check(resolver.queryCount == 2 && DocumentFile.listFilesCalls == listFilesCalls,
+          "virtual ISO reads multipart files without relisting their parent");
     } finally {
       android.os.Build.VERSION.SDK_INT = previousSdk;
     }

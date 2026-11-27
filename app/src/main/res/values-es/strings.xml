@@ -11,6 +11,7 @@
     <string name="negativePortValue">El puerto debe estar entre 1024 y 65535.</string>
     <string name="invalidPortValue">Puerto inválido</string>
     <string name="invalidFolder">Carpeta no válida</string>
+    <string name="shared_folder_unavailable">%1$s\nCarpeta compartida no disponible</string>
     <string name="saveSuccess">Se ha guardado la configuración</string>
     <string name="save">Guardar</string>
     <string name="title_activity_settings">Configuración</string>

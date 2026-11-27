@@ -157,16 +157,11 @@ public class FileCustom implements IFile {
       if (encryptionKey != null) {
         this.decryptionKey = new SecretKeySpec(encryptionKey, "AES");
         this.encryptionType = detectedEncryptionType;
-        Arrays.fill(encryptionKey, (byte) 0);
       } else {
         this.decryptionKey = null;
         this.encryptionType = EEncryptionType.NONE;
       }
       this.regionInfos = regionInfos != null ? regionInfos : new PS3RegionInfo[0];
-
-      if (sec0sec1 != null) {
-        Arrays.fill(sec0sec1, (byte) 0);
-      }
     } catch (IOException | RuntimeException | Error e) {
       if (multiParts != null) {
         for (RandomAccessFile part : multiParts) {
@@ -176,6 +171,9 @@ public class FileCustom implements IFile {
         closeHandle(randomAccessFile);
       }
       throw e;
+    } finally {
+      if (encryptionKey != null) Arrays.fill(encryptionKey, (byte) 0);
+      if (sec0sec1 != null) Arrays.fill(sec0sec1, (byte) 0);
     }
   }
 

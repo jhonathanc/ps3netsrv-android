@@ -187,7 +187,7 @@ public class FirstFragment extends Fragment {
     if (!isAdded()) return;
     try {
       // Notification denial does not prevent a foreground service from running.
-      PS3NetService.start(requireContext());
+      PS3NetService.startOnLan(requireContext());
     } catch (RuntimeException e) {
       showError(e);
     }

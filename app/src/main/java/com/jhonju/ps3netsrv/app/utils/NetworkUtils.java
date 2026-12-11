@@ -21,33 +21,43 @@ public final class NetworkUtils {
   private NetworkUtils() {}
 
   public static Set<InetAddress> getLocalAddresses(Context context) {
+    Set<InetAddress> addresses = new HashSet<>();
+    try {
+      collectLocalAddresses(context, addresses);
+    } catch (SocketException e) {
+      FileLogger.logWarning("Unable to find local network interfaces", e);
+    }
+    return addresses;
+  }
+
+  public static boolean hasLocalAddress(Context context) throws SocketException {
+    Set<InetAddress> addresses = new HashSet<>();
+    collectLocalAddresses(context, addresses);
+    return !addresses.isEmpty();
+  }
+
+  private static void collectLocalAddresses(Context context, Set<InetAddress> addresses) throws SocketException {
     Set<String> lanInterfaces = new HashSet<>();
     Set<String> otherInterfaces = new HashSet<>();
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       Api21.findInterfaces(context, lanInterfaces, otherInterfaces);
     }
 
-    Set<InetAddress> addresses = new HashSet<>();
-    try {
-      Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-      while (interfaces != null && interfaces.hasMoreElements()) {
-        NetworkInterface network = interfaces.nextElement();
-        String name = network.getName();
-        boolean local = lanInterfaces.contains(name)
-            || (!otherInterfaces.contains(name) && isLanInterfaceName(name));
-        if (!local || !network.isUp() || network.isLoopback() || network.isPointToPoint()) continue;
-        Enumeration<InetAddress> candidates = network.getInetAddresses();
-        while (candidates.hasMoreElements()) {
-          InetAddress address = candidates.nextElement();
-          if (!address.isAnyLocalAddress() && !address.isLoopbackAddress() && !address.isMulticastAddress()) {
-            addresses.add(address);
-          }
+    Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+    while (interfaces != null && interfaces.hasMoreElements()) {
+      NetworkInterface network = interfaces.nextElement();
+      String name = network.getName();
+      boolean local = lanInterfaces.contains(name)
+          || (!otherInterfaces.contains(name) && isLanInterfaceName(name));
+      if (!local || !network.isUp() || network.isLoopback() || network.isPointToPoint()) continue;
+      Enumeration<InetAddress> candidates = network.getInetAddresses();
+      while (candidates.hasMoreElements()) {
+        InetAddress address = candidates.nextElement();
+        if (!address.isAnyLocalAddress() && !address.isLoopbackAddress() && !address.isMulticastAddress()) {
+          addresses.add(address);
         }
       }
-    } catch (SocketException e) {
-      FileLogger.logWarning("Unable to find local network interfaces", e);
     }
-    return addresses;
   }
 
   private static boolean isLanInterfaceName(String name) {

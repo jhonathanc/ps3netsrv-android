@@ -8,6 +8,11 @@ port/folder snapshot. Running is published only after a successful socket bind.
 An occupied port returns the service and UI to stopped and releases its resources.
 The listener accepts sessions on current LAN addresses and loopback. Wi-Fi and
 Ethernet changes leave the process's default network selection to Android.
+The foreground service checks local addresses every three seconds, including
+when the app is in the background. After two consecutive checks with no LAN
+address, it stops and releases the same resources as a manual stop. Any remaining
+LAN connection keeps the server running, even when internet access is unavailable.
+Reconnecting to the LAN requires starting the server again from the app.
 Accepted sockets use TCP keepalive with the operating system's probe intervals.
 A healthy connection can remain idle with its disc mounted. Once the first byte
 of a NETISO request arrives, the client has 30 seconds to send the complete
@@ -89,6 +94,13 @@ For screen locking and prolonged idle, validate on a device with Android 6+:
 
 Repeat lifecycle checks on API 14, API 21 and a current Android version; emulator
 or host tests cannot validate a physical device's Wi-Fi sleep behavior.
+
+To verify automatic stop, leave the server running in the background and disable
+Wi-Fi or unplug Ethernet on the Android device. Check that the client disconnects,
+the notification disappears and the app shows the server as stopped. Reconnect
+the device and confirm the server stays stopped until started from the app.
+With both Wi-Fi and Ethernet connected, disconnect either one and confirm the
+server keeps running over the remaining link.
 
 To measure recovery from a lost client, set the server's connection limit to one
 and mount a disc on a PS3. Disconnect the PS3's network link while leaving the

@@ -28,20 +28,26 @@ import com.jhonju.ps3netsrv.server.PS3NetSrvTask;
 import com.jhonju.ps3netsrv.server.enums.EListType;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
+import java.net.SocketException;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class PS3NetService extends Service {
   private static final String TAG = "PS3NetService";
   private static final int NOTIFICATION_ID = 2;
+  private static final int LAN_CHECK_INTERVAL_SECONDS = 3;
   private static final String ACTION_STOP = "com.jhonju.ps3netsrv.STOP_SERVER";
   private static final String ACTION_RESTART = "com.jhonju.ps3netsrv.RESTART_SERVER";
+  private static final String EXTRA_LAN_WAS_AVAILABLE = "com.jhonju.ps3netsrv.LAN_WAS_AVAILABLE";
   private static final MutableLiveData<ServerState> state = new MutableLiveData<>(
       new ServerState(ServerState.Status.STOPPED, 0, Collections.emptyList()));
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private ExecutorService executorService;
+  private ScheduledExecutorService lanMonitor;
   private PS3NetSrvTask task;
   private PowerManager.WakeLock wakeLock;
   private WifiManager.WifiLock wifiLock;
@@ -62,12 +68,21 @@ public class PS3NetService extends Service {
 
   /** UI commands and state changes run on the main thread. */
   public static void start(Context context) {
+    start(context, false);
+  }
+
+  static void startOnLan(Context context) {
+    start(context, true);
+  }
+
+  private static void start(Context context, boolean lanWasAvailable) {
     if (state.getValue().status != ServerState.Status.STOPPED) return;
     ServerState previous = state.getValue();
     state.setValue(new ServerState(ServerState.Status.STARTING,
         SettingsService.getPort(), SettingsService.getFolders()));
     try {
-      ContextCompat.startForegroundService(context, new Intent(context, PS3NetService.class));
+      ContextCompat.startForegroundService(context, new Intent(context, PS3NetService.class)
+          .putExtra(EXTRA_LAN_WAS_AVAILABLE, lanWasAvailable));
     } catch (RuntimeException e) {
       state.setValue(previous);
       throw e;
@@ -109,8 +124,7 @@ public class PS3NetService extends Service {
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-      finishServer();
-      stopSelf();
+      stopServer();
       return START_NOT_STICKY;
     }
     try {
@@ -120,16 +134,40 @@ public class PS3NetService extends Service {
       // Repeated starts must not queue a second listener on the same port.
       if (task == null) {
         acquireWakeLocks();
+        if (lanMonitor == null) {
+          // The UI has already observed LAN. A sticky recovery also expects a LAN.
+          startLanMonitor(intent == null || intent.getBooleanExtra(EXTRA_LAN_WAS_AVAILABLE, false));
+        }
         startTask();
       }
       // A null intent after process death rebuilds the server from saved settings.
       return START_STICKY;
     } catch (RuntimeException e) {
       exceptionHandler.uncaughtException(null, e);
-      finishServer();
-      stopSelf();
+      stopServer();
       return START_NOT_STICKY;
     }
+  }
+
+  private void startLanMonitor(boolean lanWasAvailable) {
+    ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor();
+    lanMonitor = monitor;
+    LanLossDetector detector = new LanLossDetector(lanWasAvailable);
+    monitor.scheduleWithFixedDelay(() -> {
+      boolean available;
+      try {
+        available = NetworkUtils.hasLocalAddress(this);
+      } catch (SocketException | RuntimeException e) {
+        detector.skipObservation();
+        FileLogger.logWarning("Could not check the server's local network", e);
+        return;
+      }
+      if (detector.observe(available)) {
+        mainHandler.post(() -> {
+          if (lanMonitor == monitor && state.getValue().isActive()) stopServer();
+        });
+      }
+    }, 0, LAN_CHECK_INTERVAL_SECONDS, TimeUnit.SECONDS);
   }
 
   private void startForegroundNotification() {
@@ -216,16 +254,22 @@ public class PS3NetService extends Service {
         exceptionHandler.uncaughtException(null, e);
       } finally {
         mainHandler.post(() -> {
-          if (task == next) {
-            finishServer();
-            stopSelf();
-          }
+          if (task == next) stopServer();
         });
       }
     });
   }
 
+  private void stopServer() {
+    finishServer();
+    stopSelf();
+  }
+
   private void finishServer() {
+    if (lanMonitor != null) {
+      lanMonitor.shutdownNow();
+      lanMonitor = null;
+    }
     try {
       stopTask();
     } finally {

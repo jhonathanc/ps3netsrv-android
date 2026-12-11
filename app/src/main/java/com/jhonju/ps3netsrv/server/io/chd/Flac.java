@@ -1,9 +1,9 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import java.io.IOException;
 
 /** FLAC frames as used by CHD: stereo, 16-bit, with STREAMINFO omitted. */
-final class ChdFlac {
+final class Flac {
   private static final int[] FIXED_BLOCK_SIZES = {0, 192, 576, 1152, 2304, 4608};
   private static final int[][] FIXED_PREDICTORS = {{}, {1}, {2, -1}, {3, -3, 1}, {4, -6, 4, -1}};
 
@@ -13,7 +13,7 @@ final class ChdFlac {
 
   /** Returns the first byte after the last frame (the start of CD subchannel data in cdfl). */
   int decode(byte[] input, int start, int size, byte[] output, boolean littleEndian) throws IOException {
-    ChdBits bits = new ChdBits(input, start, size);
+    Bits bits = new Bits(input, start, size);
     int samples = output.length / 4;
     int written = 0;
     while (written < samples) {
@@ -62,7 +62,7 @@ final class ChdFlac {
     return start + (int) (bits.position() >>> 3);
   }
 
-  private static void skipFrameNumber(ChdBits bits) throws IOException {
+  private static void skipFrameNumber(Bits bits) throws IOException {
     int first = bits.read(8);
     int continuation = 0;
     for (int mask = 128; (first & mask) != 0; mask >>>= 1) continuation++;
@@ -72,7 +72,7 @@ final class ChdFlac {
     }
   }
 
-  private static int blockSize(ChdBits bits, int code) throws IOException {
+  private static int blockSize(Bits bits, int code) throws IOException {
     if (code == 0) throw new IOException("Invalid FLAC block size");
     if (code < 6) return FIXED_BLOCK_SIZES[code];
     if (code == 6) return bits.read(8) + 1;
@@ -80,7 +80,7 @@ final class ChdFlac {
     return 256 << (code - 8);
   }
 
-  private static int sampleRate(ChdBits bits, int code) throws IOException {
+  private static int sampleRate(Bits bits, int code) throws IOException {
     switch (code) {
       case 0: // Inherited from the CHD FLAC stream.
       case 9: return 44100;
@@ -91,7 +91,7 @@ final class ChdFlac {
     }
   }
 
-  private void readSubframe(ChdBits bits, int[] samples, int block, int sampleBits) throws IOException {
+  private void readSubframe(Bits bits, int[] samples, int block, int sampleBits) throws IOException {
     if (bits.read(1) != 0) throw new IOException("Invalid FLAC subframe");
     int type = bits.read(6);
     int wasted = bits.read(1) == 0 ? 0 : bits.unary(sampleBits - 2) + 1;
@@ -131,7 +131,7 @@ final class ChdFlac {
     }
   }
 
-  private static void readResiduals(ChdBits bits, int[] samples, int block, int order) throws IOException {
+  private static void readResiduals(Bits bits, int[] samples, int block, int order) throws IOException {
     int method = bits.read(2);
     int partitions = 1 << bits.read(4);
     int count = block / partitions;

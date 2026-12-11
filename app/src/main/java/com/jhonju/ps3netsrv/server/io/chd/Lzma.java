@@ -1,11 +1,11 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import java.io.EOFException;
 import java.io.IOException;
 import java.util.Arrays;
 
 /** Raw LZMA1 with CHD's fixed lc=3, lp=0 and pb=2. Each hunk starts a new dictionary. */
-final class ChdLzma {
+final class Lzma {
   private static final int POSITION_STATES = 4;
   private static final int STATES = 12;
   private static final int LITERAL_CONTEXTS = 8;
@@ -84,6 +84,17 @@ final class ChdLzma {
       int from = position - rep0 - 1;
       for (int i = 0; i < length; i++) output[position++] = output[from++];
     }
+
+    if (!range.isFinished()) {
+      // CHD encoders can omit the end marker because the hunk size is known.
+      int posState = position & (POSITION_STATES - 1);
+      if (range.bit(isMatch, state * POSITION_STATES + posState) == 0
+          || range.bit(isRep, state) != 0
+          || distance(range, matchLength.read(range, posState)) != -1
+          || !range.isFinished()) {
+        throw new IOException("Invalid LZMA hunk termination");
+      }
+    }
   }
 
   private static int history(byte[] output, int position, int distance) throws IOException {
@@ -125,7 +136,7 @@ final class ChdLzma {
     private final short[] middle = new short[8 * POSITION_STATES];
     private final short[] high = new short[256];
 
-    void reset() { ChdLzma.reset(choice, low, middle, high); }
+    void reset() { Lzma.reset(choice, low, middle, high); }
 
     int read(Range range, int posState) throws IOException {
       if (range.bit(choice, 0) == 0) return 2 + range.tree(low, posState * 8, 3);
@@ -147,6 +158,11 @@ final class ChdLzma {
       end = start + count;
       if (nextByte() != 0) throw new IOException("Invalid LZMA range header");
       for (int i = 0; i < 4; i++) code = (code << 8) | nextByte();
+    }
+
+    boolean isFinished() throws IOException {
+      normalize();
+      return code == 0 && position == end;
     }
 
     int bit(short[] model, int index) throws IOException {

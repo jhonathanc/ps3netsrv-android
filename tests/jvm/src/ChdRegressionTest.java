@@ -18,6 +18,7 @@ import java.util.Arrays;
 class ChdRegressionTest extends TestSupport {
   private static final String IMAGE = "/PSXISO/disc.Chd";
   private static final String CUE = "/PSXISO/disc.cue";
+  private static final String BIN_CUE = "FILE \"disc.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n";
   private static final int DISC_BYTES = 40 * 2352;
 
   private static void exerciseProtocol(Path root, boolean saf) throws Exception {
@@ -66,7 +67,8 @@ class ChdRegressionTest extends TestSupport {
       socket.output.reset();
       new ReadFileCommand(context, cueSize, 0).executeTask();
       String cue = new String(socket.output.toByteArray(), 4, cueSize, StandardCharsets.UTF_8);
-      check(cue.contains("TRACK 02 AUDIO\r\n    INDEX 01 00:00:22"), "CHD cuesheet preserves the audio index, SAF=" + saf);
+      check(cue.contains("TRACK 02 AUDIO\r\n    INDEX 00 00:00:19\r\n    INDEX 01 00:00:22"),
+          "CHD cuesheet preserves the stored audio pregap and start of the track, SAF=" + saf);
     }
     check(android.os.ParcelFileDescriptor.openCount == 0, "CHD closes all SAF descriptors");
   }
@@ -86,6 +88,39 @@ class ChdRegressionTest extends TestSupport {
       socket.output.reset();
       new OpenFileCommand(context, (short) IMAGE.length()).executeTask();
       check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == DISC_BYTES, "Valid CHD opens after a failed OPEN");
+    }
+  }
+
+  private static void exerciseSessionMetadata(Path root, Path fixture) throws Exception {
+    byte[] source = Files.readAllBytes(fixture);
+    byte[] firstSession = "SESSION:1 TRACK:1\0".getBytes(StandardCharsets.US_ASCII);
+    byte[] secondSession = "SESSION:2 TRACK:2\0".getBytes(StandardCharsets.US_ASCII);
+    ByteBuffer data = ByteBuffer.allocate(source.length + 2 * 16 + firstSession.length + secondSession.length);
+    data.put(source);
+    long originalMetadata = data.getLong(48);
+    data.putLong(48, source.length);
+    // A CHSE entry names the first track of each session.
+    data.putInt(0x43485345).putInt(firstSession.length).putLong(originalMetadata).put(firstSession);
+
+    String singleSession = "/single-session.chd";
+    Files.write(root.resolve(singleSession.substring(1)), Arrays.copyOf(data.array(), data.position()));
+    data.putLong(source.length + 8, data.position());
+    data.putInt(0x43485345).putInt(secondSession.length).putLong(originalMetadata).put(secondSession);
+    String multiSession = "/multi-session.chd";
+    Files.write(root.resolve(multiSession.substring(1)), data.array());
+
+    MemorySocket socket = new MemorySocket(singleSession + multiSession + multiSession);
+    try (Context context = context(socket, root.toString())) {
+      new StatFileCommand(context, (short) singleSession.length()).executeTask();
+      check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == DISC_BYTES, "CHD accepts single-session metadata");
+      socket.output.reset();
+      new StatFileCommand(context, (short) multiSession.length()).executeTask();
+      check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == -1, "Multisession CHD fails STAT");
+      socket.output.reset();
+      fails(PS3NetSrvException.class, () -> new OpenFileCommand(context, (short) multiSession.length()).executeTask(),
+          "Multisession CHD fails OPEN");
+      check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == -1 && context.getFile() == null,
+          "Multisession CHD sends the NETISO OPEN error");
     }
   }
 
@@ -131,6 +166,8 @@ class ChdRegressionTest extends TestSupport {
     String cue = statAndReadCue(CUE, roots);
     check(cue.startsWith("FILE \"disc.Chd\" BINARY") && cue.contains("INDEX 01 00:00:22"),
         "Generated CUE matches the first CHD despite a physical CUE in another root, SAF=" + saf);
+    check(statAndReadCue(CUE, roots[1], roots[0]).equals(BIN_CUE),
+        "Physical BIN/CUE in the first root takes precedence over a CHD in another root, SAF=" + saf);
 
     String conventional = "/PSXISO/standalone.cue";
     check(statAndReadCue(conventional, roots).contains("FILE \"standalone.bin\" BINARY"),
@@ -165,13 +202,15 @@ class ChdRegressionTest extends TestSupport {
     exerciseProtocol(root, false);
     exerciseProtocol(root, true);
     exerciseBadMap(root);
+    exerciseSessionMetadata(root, fixture);
     exerciseUnsupportedCodec(build, fixture, false);
     exerciseUnsupportedCodec(build, fixture, true);
 
     Path secondRoot = Files.createTempDirectory(build, "chd-secondary-");
     Path secondCue = secondRoot.resolve(CUE.substring(1));
     Files.createDirectories(secondCue.getParent());
-    Files.write(secondCue, "FILE \"other.bin\" BINARY\r\n".getBytes(StandardCharsets.US_ASCII));
+    Files.write(secondCue, BIN_CUE.getBytes(StandardCharsets.US_ASCII));
+    Files.write(secondCue.resolveSibling("disc.bin"), new byte[2352]);
     Files.write(secondCue.resolveSibling("standalone.cue"), "FILE \"standalone.bin\" BINARY\r\n".getBytes(StandardCharsets.US_ASCII));
     exerciseCuePriority(root, secondRoot, false);
     exerciseCuePriority(root, secondRoot, true);

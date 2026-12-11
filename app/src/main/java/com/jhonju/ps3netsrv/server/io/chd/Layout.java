@@ -1,7 +1,8 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
+import com.jhonju.ps3netsrv.server.io.IFile;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -13,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The disc layout can be read without decompressing the CHD hunk map. */
-final class ChdLayout {
+final class Layout {
   private static final long MAGIC = 0x4d436f6d70724844L; // MComprHD
   private static final int HEADER_BYTES = 124;
   private static final int CD_FRAME_BYTES = 2448;
@@ -21,6 +22,7 @@ final class ChdLayout {
   private static final int MAX_HUNKS = 1 << 25;
   private static final int TRACK_METADATA = 0x43485452; // CHTR
   private static final int TRACK_METADATA_V2 = 0x43485432; // CHT2
+  private static final int SESSION_METADATA = 0x43485345; // CHSE
   private static final int MAX_TRACKS = 99;
   private static final Pattern TRACK = Pattern.compile(
       "TRACK:(\\d+) TYPE:(\\S+) SUBTYPE:\\S+ FRAMES:(\\d+)"
@@ -35,7 +37,7 @@ final class ChdLayout {
   final int dataOffset;
   final List<Track> tracks;
 
-  private ChdLayout(int hunkBytes, int hunkCount, long mapOffset, int[] codecs, long length,
+  private Layout(int hunkBytes, int hunkCount, long mapOffset, int[] codecs, long length,
       CDSectorSize sectorSize, int dataOffset, List<Track> tracks) {
     this.hunkBytes = hunkBytes;
     this.hunkCount = hunkCount;
@@ -47,7 +49,7 @@ final class ChdLayout {
     this.tracks = tracks;
   }
 
-  static ChdLayout read(IFile file) throws IOException {
+  static Layout read(IFile file) throws IOException {
     long fileSize = file.storageLength();
     ByteBuffer header = read(file, 0, HEADER_BYTES);
     if (header.getLong() != MAGIC || header.getInt() != HEADER_BYTES || header.getInt() != 5) {
@@ -72,10 +74,10 @@ final class ChdLayout {
     int hunkCount = (int) totalHunks;
     int[] codecs = { header.getInt(16), header.getInt(20), header.getInt(24), header.getInt(28) };
     for (int codec : codecs) {
-      if (!ChdCodecs.supports(codec)) throw new IOException("Unsupported CHD codec: " + ChdCodecs.codecName(codec));
+      if (!Codecs.supports(codec)) throw new IOException("Unsupported CHD codec: " + Codecs.codecName(codec));
     }
     if (unitBytes == CDSectorSize.CD_SECTOR_2048.cdSectorSize) {
-      return new ChdLayout(hunkBytes, hunkCount, mapOffset, codecs, logicalBytes, CDSectorSize.CD_SECTOR_2048, 0, null);
+      return new Layout(hunkBytes, hunkCount, mapOffset, codecs, logicalBytes, CDSectorSize.CD_SECTOR_2048, 0, null);
     }
     if (unitBytes != CD_FRAME_BYTES) throw new IOException("Unsupported CHD sector size: " + unitBytes);
 
@@ -84,6 +86,7 @@ final class ChdLayout {
     long discSector = 0;
     long storedFrames = logicalBytes / CD_FRAME_BYTES;
     CDSectorSize sectorSize = null;
+    int sessions = 0;
     for (int entries = 0; metadataOffset != 0; entries++) {
       if (entries >= 256 || metadataOffset < HEADER_BYTES || metadataOffset > fileSize - 16) {
         throw new IOException("Invalid CHD metadata chain");
@@ -94,6 +97,7 @@ final class ChdLayout {
       long valueOffset = metadataOffset + 16;
       metadataOffset = entry.getLong();
       if (size > fileSize - valueOffset) throw new IOException("Truncated CHD metadata");
+      if (tag == SESSION_METADATA && ++sessions > 1) throw new IOException("Multisession CHD CDs are unsupported");
       if (tag != TRACK_METADATA && tag != TRACK_METADATA_V2) continue;
       if (size == 0 || size > 256 || tracks.size() >= MAX_TRACKS) {
         throw new IOException("Invalid CHD track metadata size");
@@ -125,12 +129,12 @@ final class ChdLayout {
       long dataStart = discSector + (!first && !storedPregap ? pregap : 0);
       long index = first ? 0 : discSector + pregap;
       long dataEnd = dataStart + frames - skip;
-      tracks.add(new Track(type, dataStart, dataEnd, storedSector + skip, index));
+      tracks.add(new Track(type, discSector, dataStart, dataEnd, storedSector + skip, index));
       discSector = dataEnd + postgap;
       storedSector += paddedFrames;
     }
     if (tracks.isEmpty() || storedSector != storedFrames) throw new IOException("Missing or incomplete CHD CD tracks");
-    return new ChdLayout(hunkBytes, hunkCount, mapOffset, codecs, discSector * sectorSize.cdSectorSize, sectorSize,
+    return new Layout(hunkBytes, hunkCount, mapOffset, codecs, discSector * sectorSize.cdSectorSize, sectorSize,
         tracks.get(0).type.dataOffset, tracks);
   }
 
@@ -140,10 +144,16 @@ final class ChdLayout {
         .append(imageName.replace('"', '_').replace('\r', '_').replace('\n', '_')).append("\" BINARY\r\n");
     for (int i = 0; i < tracks.size(); i++) {
       Track track = tracks.get(i);
-      cue.append(String.format(Locale.US, "  TRACK %02d %s\r\n    INDEX 01 %02d:%02d:%02d\r\n",
-          i + 1, track.type.cueType, track.index / 4500, track.index / 75 % 60, track.index % 75));
+      cue.append(String.format(Locale.US, "  TRACK %02d %s\r\n", i + 1, track.type.cueType));
+      if (track.start < track.index) appendIndex(cue, 0, track.start);
+      appendIndex(cue, 1, track.index);
     }
     return cue.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  private static void appendIndex(StringBuilder cue, int index, long sector) {
+    cue.append(String.format(Locale.US, "    INDEX %02d %02d:%02d:%02d\r\n",
+        index, sector / 4500, sector / 75 % 60, sector % 75));
   }
 
   private static ByteBuffer read(IFile file, long position, int length) throws IOException {
@@ -200,13 +210,15 @@ final class ChdLayout {
 
   static final class Track {
     final TrackType type;
+    final long start;
     final long dataStart;
     final long dataEnd;
     final long storedStart;
     final long index;
 
-    Track(TrackType type, long dataStart, long dataEnd, long storedStart, long index) {
+    Track(TrackType type, long start, long dataStart, long dataEnd, long storedStart, long index) {
       this.type = type;
+      this.start = start;
       this.dataStart = dataStart;
       this.dataEnd = dataEnd;
       this.storedStart = storedStart;

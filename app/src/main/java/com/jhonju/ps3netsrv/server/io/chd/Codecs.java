@@ -1,4 +1,4 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -6,7 +6,7 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /** Codecs used by chdman's default CD and DVD compression profiles. */
-final class ChdCodecs {
+final class Codecs {
   private static final int ZLIB = 0x7a6c6962;
   private static final int LZMA = 0x6c7a6d61;
   private static final int HUFF = 0x68756666;
@@ -30,8 +30,8 @@ final class ChdCodecs {
   }
 
   private Inflater inflater;
-  private ChdLzma lzma;
-  private ChdFlac flac;
+  private Lzma lzma;
+  private Flac flac;
   private byte[] cdData;
   private byte[] cdSubcode;
 
@@ -44,7 +44,7 @@ final class ChdCodecs {
         lzma(input, 0, size, output);
         break;
       case HUFF:
-        ChdHuffman.decode(input, size, output);
+        Huffman.decode(input, size, output);
         break;
       case FLAC:
         if (size == 0 || (input[0] != 'B' && input[0] != 'L') || output.length % 4 != 0
@@ -144,12 +144,12 @@ final class ChdCodecs {
   }
 
   private void lzma(byte[] input, int start, int size, byte[] output) throws IOException {
-    if (lzma == null) lzma = new ChdLzma();
+    if (lzma == null) lzma = new Lzma();
     lzma.decode(input, start, size, output);
   }
 
-  private ChdFlac flac() {
-    if (flac == null) flac = new ChdFlac();
+  private Flac flac() {
+    if (flac == null) flac = new Flac();
     return flac;
   }
 

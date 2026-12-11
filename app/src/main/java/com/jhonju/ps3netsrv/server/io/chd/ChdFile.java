@@ -1,6 +1,8 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
+import com.jhonju.ps3netsrv.server.io.FileCustom;
+import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.File;
@@ -11,11 +13,11 @@ import java.util.Arrays;
 public final class ChdFile implements IFile {
   private static final String EXTENSION = ".chd";
   private final IFile source;
-  private final ChdLayout layout;
+  private final Layout layout;
   private final String name;
   private final byte[] cue;
   private final byte[] hunk;
-  private final ChdHunks hunks;
+  private final Hunks hunks;
   private int cachedHunk = -1;
   private int trackIndex;
   private boolean closed;
@@ -35,8 +37,11 @@ public final class ChdFile implements IFile {
             return file.length();
           }
         }
-        try (IFile source = file.openReadHandle()) {
+        IFile source = file.openReadHandle();
+        try {
           return decodedLength(source);
+        } finally {
+          if (source != file) source.close();
         }
       } catch (IOException | SecurityException e) {
         FileLogger.logWarning("Unable to read CHD metadata for " + file.getName(), e);
@@ -46,28 +51,28 @@ public final class ChdFile implements IFile {
   }
 
   public static long decodedLength(IFile source) throws IOException {
-    return ChdLayout.read(source).length;
+    return Layout.read(source).length;
   }
 
   /** Takes ownership of source on success. */
   public static ChdFile open(IFile source) throws IOException {
-    return new ChdFile(source, ChdLayout.read(source), source.getName(), null);
+    return new ChdFile(source, Layout.read(source), source.getName(), null);
   }
 
   /** Takes ownership of source only when a cuesheet is returned. */
-  public static ChdFile openCue(IFile source, String name) throws IOException {
-    ChdLayout layout = ChdLayout.read(source);
+  static ChdFile openCue(IFile source, String name) throws IOException {
+    Layout layout = Layout.read(source);
     byte[] cue = layout.cue(source.getName());
     return cue == null ? null : new ChdFile(source, layout, name, cue);
   }
 
-  private ChdFile(IFile source, ChdLayout layout, String name, byte[] cue) throws IOException {
+  private ChdFile(IFile source, Layout layout, String name, byte[] cue) throws IOException {
     this.source = source;
     this.layout = layout;
     this.name = name;
     this.cue = cue;
     hunk = cue == null ? new byte[layout.hunkBytes] : null;
-    hunks = cue == null ? new ChdHunks(source, layout) : null;
+    hunks = cue == null ? new Hunks(source, layout) : null;
   }
 
   public CDSectorSize getSectorSize() {
@@ -113,12 +118,12 @@ public final class ChdFile implements IFile {
       long sector = position / sectorSize;
       int inSector = (int) (position % sectorSize);
       int size = Math.min(count - copied, sectorSize - inSector);
-      ChdLayout.Track track = findTrack(sector);
+      Layout.Track track = findTrack(sector);
       if (sector < track.dataStart || sector >= track.dataEnd) {
         Arrays.fill(buffer, offset + copied, offset + copied + size, (byte) 0);
       } else {
         int inHunk = loadHunk(track.storedOffset(sector)) + inSector;
-        if (track.type == ChdLayout.TrackType.AUDIO) {
+        if (track.type == Layout.TrackType.AUDIO) {
           // CHD stores CD audio in big-endian order. BIN/CUE uses little endian.
           for (int i = 0; i < size; i++) buffer[offset + copied + i] = hunk[(inHunk + i) ^ 1];
         } else {
@@ -131,7 +136,7 @@ public final class ChdFile implements IFile {
     return count;
   }
 
-  private ChdLayout.Track findTrack(long sector) {
+  private Layout.Track findTrack(long sector) {
     if (trackIndex > 0 && sector < layout.tracks.get(trackIndex - 1).dataEnd) trackIndex = 0;
     while (trackIndex + 1 < layout.tracks.size() && sector >= layout.tracks.get(trackIndex).dataEnd) {
       trackIndex++;

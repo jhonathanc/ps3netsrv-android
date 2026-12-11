@@ -1,14 +1,14 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import java.io.IOException;
 import java.util.Arrays;
 
 /** Canonical Huffman codes used in the CHD map and huff codec. */
-final class ChdHuffman {
+final class Huffman {
   private final int maxBits;
   private final int[] table;
 
-  private ChdHuffman(int[] lengths, int limit) throws IOException {
+  private Huffman(int[] lengths, int limit) throws IOException {
     int deepest = 0;
     for (int length : lengths) {
       if (length > limit) throw new IOException("Invalid CHD Huffman length");
@@ -37,7 +37,7 @@ final class ChdHuffman {
     }
   }
 
-  static ChdHuffman readMapTree(ChdBits bits) throws IOException {
+  static Huffman readMapTree(Bits bits) throws IOException {
     int[] lengths = new int[16];
     int index = 0;
     while (index < lengths.length) {
@@ -53,11 +53,11 @@ final class ChdHuffman {
       }
       lengths[index++] = length;
     }
-    return new ChdHuffman(lengths, 8);
+    return new Huffman(lengths, 8);
   }
 
   static void decode(byte[] input, int size, byte[] output) throws IOException {
-    ChdBits bits = new ChdBits(input, 0, size);
+    Bits bits = new Bits(input, 0, size);
     int[] lengths = new int[24];
     lengths[0] = bits.read(3);
     int start = bits.read(3) + 1;
@@ -66,7 +66,7 @@ final class ChdHuffman {
       if (length == 7) break;
       lengths[i] = length;
     }
-    ChdHuffman lengthsTree = new ChdHuffman(lengths, 6);
+    Huffman lengthsTree = new Huffman(lengths, 6);
     int[] symbolLengths = new int[256];
     int previous = 0;
     for (int i = 0; i < symbolLengths.length;) {
@@ -83,11 +83,11 @@ final class ChdHuffman {
         symbolLengths[i++] = previous;
       }
     }
-    ChdHuffman tree = new ChdHuffman(symbolLengths, 16);
+    Huffman tree = new Huffman(symbolLengths, 16);
     for (int i = 0; i < output.length; i++) output[i] = (byte) tree.read(bits);
   }
 
-  int read(ChdBits bits) throws IOException {
+  int read(Bits bits) throws IOException {
     int entry = table[bits.peek(maxBits)];
     if (entry == 0) throw new IOException("Invalid CHD Huffman code");
     bits.read(entry & 31);

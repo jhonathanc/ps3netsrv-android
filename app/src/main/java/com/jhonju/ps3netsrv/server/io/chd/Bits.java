@@ -1,10 +1,10 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
 
 import java.io.EOFException;
 import java.io.IOException;
 
 /** MSB-first bit input with zero padding for Huffman lookahead only. */
-final class ChdBits {
+final class Bits {
   interface Bytes {
     int get(long index) throws IOException;
   }
@@ -16,11 +16,11 @@ final class ChdBits {
   private long buffer;
   private int available;
 
-  ChdBits(byte[] bytes, int start, int length) {
+  Bits(byte[] bytes, int start, int length) {
     this(index -> bytes[start + (int) index] & 0xff, length);
   }
 
-  ChdBits(Bytes bytes, long length) {
+  Bits(Bytes bytes, long length) {
     this.bytes = bytes;
     this.length = length;
   }

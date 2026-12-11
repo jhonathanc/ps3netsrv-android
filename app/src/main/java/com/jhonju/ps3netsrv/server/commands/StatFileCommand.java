@@ -11,9 +11,9 @@ import java.nio.file.Path;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
-import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
+import com.jhonju.ps3netsrv.server.io.chd.ChdFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 public class StatFileCommand extends FileCommand {

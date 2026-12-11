@@ -1,12 +1,13 @@
-package com.jhonju.ps3netsrv.server.io;
+package com.jhonju.ps3netsrv.server.io.chd;
+
+import com.jhonju.ps3netsrv.server.io.IFile;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /** Resolves hunk offsets and decodes a single hunk at a time. */
-final class ChdHunks implements Closeable {
+final class Hunks implements Closeable {
   private static final int RAW = 4;
   private static final int SELF = 5;
   private static final int PARENT = 6;
@@ -26,13 +27,13 @@ final class ChdHunks implements Closeable {
   }
 
   private final IFile file;
-  private final ChdLayout layout;
+  private final Layout layout;
   private final long fileSize;
-  private final ChdCodecs codecs = new ChdCodecs();
+  private final Codecs codecs = new Codecs();
   private final byte[] compressed;
   private final Map map;
 
-  ChdHunks(IFile file, ChdLayout layout) throws IOException {
+  Hunks(IFile file, Layout layout) throws IOException {
     this.file = file;
     this.layout = layout;
     fileSize = file.storageLength();
@@ -51,14 +52,14 @@ final class ChdHunks implements Closeable {
   void read(int hunk, byte[] output) throws IOException {
     if (hunk < 0 || hunk >= layout.hunkCount) throw new IOException("Invalid CHD hunk number");
     if (map == null) {
-      ChdLayout.readFully(file, layout.mapOffset + hunk * 4L, compressed, 4);
+      Layout.readFully(file, layout.mapOffset + hunk * 4L, compressed, 4);
       long block = number(compressed, 0, 4);
       if (block == 0) {
         Arrays.fill(output, (byte) 0);
       } else {
         long offset = block * layout.hunkBytes;
         checkExtent(offset, layout.hunkBytes, fileSize);
-        ChdLayout.readFully(file, offset, output, output.length);
+        Layout.readFully(file, offset, output, output.length);
       }
       return;
     }
@@ -70,9 +71,9 @@ final class ChdHunks implements Closeable {
       entry = map.get(hunk);
     }
     if (entry.type == RAW) {
-      ChdLayout.readFully(file, entry.offset, output, output.length);
+      Layout.readFully(file, entry.offset, output, output.length);
     } else {
-      ChdLayout.readFully(file, entry.offset, compressed, entry.length);
+      Layout.readFully(file, entry.offset, compressed, entry.length);
       codecs.decode(layout.codecs[entry.type], compressed, entry.length, output);
     }
     int crc = 0xffff;
@@ -90,7 +91,7 @@ final class ChdHunks implements Closeable {
     private final byte[] types;
     private final Checkpoint[] checkpoints;
     private final Entry[] page = new Entry[PAGE_ENTRIES];
-    private final ChdBits bits;
+    private final Bits bits;
     private final int lengthBits;
     private final int selfBits;
     private final long firstHunkOffset;
@@ -100,7 +101,7 @@ final class ChdHunks implements Closeable {
 
     Map() throws IOException {
       byte[] header = new byte[16];
-      ChdLayout.readFully(file, layout.mapOffset, header, header.length);
+      Layout.readFully(file, layout.mapOffset, header, header.length);
       long size = number(header, 0, 4);
       firstHunkOffset = number(header, 4, 6);
       int expectedCrc = (int) number(header, 10, 2);
@@ -109,7 +110,7 @@ final class ChdHunks implements Closeable {
       if (size == 0 || lengthBits > 24 || selfBits > 32) throw new IOException("Invalid CHD map header");
       long mapStart = layout.mapOffset + header.length;
       checkExtent(mapStart, size, fileSize);
-      bits = new ChdBits(new MapBytes(file, mapStart, size), size);
+      bits = new Bits(new MapBytes(file, mapStart, size), size);
       types = new byte[(layout.hunkCount + 1) / 2];
       checkpoints = new Checkpoint[(layout.hunkCount + PAGE_ENTRIES - 1) / PAGE_ENTRIES];
       readTypes();
@@ -129,7 +130,7 @@ final class ChdHunks implements Closeable {
     }
 
     private void readTypes() throws IOException {
-      ChdHuffman tree = ChdHuffman.readMapTree(bits);
+      Huffman tree = Huffman.readMapTree(bits);
       int previous = 0;
       for (int i = 0; i < layout.hunkCount;) {
         int type = tree.read(bits);
@@ -184,7 +185,7 @@ final class ChdHunks implements Closeable {
     }
   }
 
-  private static final class MapBytes implements ChdBits.Bytes {
+  private static final class MapBytes implements Bits.Bytes {
     private final IFile file;
     private final long start;
     private final long size;
@@ -201,7 +202,7 @@ final class ChdHunks implements Closeable {
     public int get(long index) throws IOException {
       if (index < bufferStart || index - bufferStart >= buffer.length) {
         long aligned = index / buffer.length * buffer.length;
-        ChdLayout.readFully(file, start + aligned, buffer, (int) Math.min(buffer.length, size - aligned));
+        Layout.readFully(file, start + aligned, buffer, (int) Math.min(buffer.length, size - aligned));
         bufferStart = aligned;
       }
       return buffer[(int) (index - bufferStart)] & 0xff;

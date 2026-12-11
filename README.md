@@ -84,16 +84,16 @@ The console will see and mount them as a single, complete ISO.
 
 Place a standalone CHD v5 in the same shared folder you'd use for the original disc image.
 Use webMAN MOD 1.47.48q or later for experimental remote CHD detection. The server reads
-the requested blocks as disc data without creating a temporary ISO. It supplies a cuesheet
-for multi-track PS1 CDs when the selected image has no matching `.cue` file in the same
-shared folder.
+the requested blocks as disc data without creating a temporary ISO. For PS1 cuesheet
+requests, the server checks shared folders in order. In each folder it uses a matching
+physical `.cue` first, or generates one for a matching multi-track CHD.
 
 The reader supports the default [chdman](https://docs.mamedev.org/tools/chdman.html) codecs
 for CD and DVD images, plus uncompressed CHDs. Use `chdman createcd` for CD images
 and `chdman createdvd` for decrypted images with 2048-byte sectors. Multi-track CDs
 require the same sector width across tracks, as in a MODE2/2352 data track with audio tracks.
 CD streaming exposes sector data only and omits subchannel data.
-Parent-dependent CHDs and Zstandard codecs (`zstd` and `cdzs`) are unsupported.
+Multisession CDs, parent-dependent CHDs, and Zstandard codecs (`zstd` and `cdzs`) are unsupported.
 
 ### Setting Up Your PS3
 

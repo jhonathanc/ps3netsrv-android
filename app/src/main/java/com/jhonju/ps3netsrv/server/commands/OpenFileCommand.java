@@ -4,9 +4,9 @@ import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
-import com.jhonju.ps3netsrv.server.io.ChdFile;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.io.VirtualIsoFile;
+import com.jhonju.ps3netsrv.server.io.chd.ChdFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 import com.jhonju.ps3netsrv.R;
 
@@ -97,8 +97,10 @@ public class OpenFileCommand extends FileCommand {
       send(new OpenFileResult());
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_open_file_not_exists));
     } else {
-      files.remove(file);
-      Context.closeFiles(files);
+      if (files.size() > 1) {
+        files.remove(file);
+        Context.closeFiles(files);
+      }
       if (ChdFile.hasExtension(file.getName())) {
         try {
           file = ChdFile.open(file);

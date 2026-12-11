@@ -27,6 +27,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.InputStream;
 import java.net.ServerSocket;
@@ -183,7 +184,12 @@ public class ServerLifecycleTest {
   public void exemptServerKeepsExistingAndNewConnectionsDuringDoze() throws Exception {
     PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
     boolean alreadyExempt = power.isIgnoringBatteryOptimizations(context.getPackageName());
+    boolean marshmallow = Build.VERSION.SDK_INT == Build.VERSION_CODES.M;
+    String idleMode = marshmallow ? "" : " deep";
+    // AOSP images such as the API 23 CI emulator can have Doze disabled by default.
+    boolean idleWasDisabled = "0".equals(shell("dumpsys deviceidle enabled" + idleMode));
     try {
+      if (idleWasDisabled) shell("dumpsys deviceidle enable" + idleMode);
       if (!alreadyExempt) shell("dumpsys deviceidle whitelist +" + context.getPackageName());
       assertTrue(power.isIgnoringBatteryOptimizations(context.getPackageName()));
       start();
@@ -192,13 +198,14 @@ public class ServerLifecycleTest {
         assertConnectionResponds(existing);
         activity.moveToState(Lifecycle.State.CREATED);
         shell("dumpsys battery unplug");
-        shell("dumpsys deviceidle force-idle");
+        String forceIdleOutput = shell("dumpsys deviceidle force-idle");
         // PowerManager observes the transition asynchronously after the shell returns.
         long idleDeadline = System.currentTimeMillis() + 5000;
         while (!power.isDeviceIdleMode() && System.currentTimeMillis() < idleDeadline) {
           Thread.sleep(25);
         }
-        assertTrue("Device must enter Doze for this test", power.isDeviceIdleMode());
+        assertTrue("Device must enter Doze for this test. force-idle output: " + forceIdleOutput,
+            power.isDeviceIdleMode());
         for (int i = 0; i < 12; i++) {
           assertConnectionResponds(existing);
           try (Socket incoming = new Socket("127.0.0.1", port)) {
@@ -211,24 +218,34 @@ public class ServerLifecycleTest {
       }
     } finally {
       try {
-        shell("dumpsys deviceidle unforce");
+        // On Marshmallow, enable clears the forced state. The unforce command came later.
+        shell(marshmallow ? "dumpsys deviceidle enable" : "dumpsys deviceidle unforce");
       } finally {
         try {
-          shell("dumpsys battery reset");
+          if (idleWasDisabled) shell("dumpsys deviceidle disable" + idleMode);
         } finally {
-          if (!alreadyExempt) shell("dumpsys deviceidle whitelist -" + context.getPackageName());
+          try {
+            shell("dumpsys battery reset");
+          } finally {
+            if (!alreadyExempt) shell("dumpsys deviceidle whitelist -" + context.getPackageName());
+          }
         }
       }
     }
   }
 
   @TargetApi(Build.VERSION_CODES.LOLLIPOP)
-  private void shell(String command) throws Exception {
+  private String shell(String command) throws Exception {
     ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
         .getUiAutomation().executeShellCommand(command);
     try (InputStream output = new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
+      ByteArrayOutputStream result = new ByteArrayOutputStream();
       byte[] bytes = new byte[1024];
-      while (output.read(bytes) != -1) { /* Wait for the shell operation to complete. */ }
+      int count;
+      while ((count = output.read(bytes)) != -1) {
+        result.write(bytes, 0, count);
+      }
+      return result.toString("UTF-8").trim();
     }
   }
 }

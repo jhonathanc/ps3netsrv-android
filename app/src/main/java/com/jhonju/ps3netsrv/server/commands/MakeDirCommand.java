@@ -6,7 +6,6 @@ import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 import com.jhonju.ps3netsrv.R;
 import java.io.IOException;
-import java.util.Set;
 
 public class MakeDirCommand extends FileCommand {
 
@@ -16,21 +15,21 @@ public class MakeDirCommand extends FileCommand {
 
   @Override
   public void executeTask() throws PS3NetSrvException, IOException {
+    String path = receivePath();
     if (ctx.isReadOnly()) {
       send(ERROR_CODE_BYTEARRAY);
       throw new PS3NetSrvException(ctx.getAndroidContext().getString(R.string.error_make_dir_readonly));
     }
 
-    Set<IFile> parents = getFile(true);
     boolean success = false;
-
-    for (IFile parent : parents) {
-      if (parent != null && parent.exists() && parent.isDirectory()) {
-        if (parent.createDirectory(fileName)) {
-          success = true;
-        } else {
-          FileLogger.logError("Failed to create directory: " + parent.getName() + "/" + fileName);
+    synchronized (MUTATION_LOCK) {
+      try (IFile parent = path.isEmpty() ? null : resolveFirstPath(path, true)) {
+        if (parent != null && parent.isDirectory()) {
+          IFile.requireChildName(fileName);
+          success = parent.createDirectory(fileName);
         }
+      } catch (IOException | SecurityException e) {
+        FileLogger.logWarning("Unable to create directory " + path, e);
       }
     }
 

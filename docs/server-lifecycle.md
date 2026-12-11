@@ -1,16 +1,24 @@
 # Server lifecycle and screen-off operation
 
-The foreground service owns the listener, accepted connections, CPU/Wi-Fi locks
-and Ethernet network callback. Recreating or closing an activity does not stop
+The foreground service owns the listener, accepted connections and CPU/Wi-Fi
+locks. Recreating or closing an activity does not stop
 the service. The screen observes a process-local `LiveData<ServerState>` with
 stopped, starting, running and stopping states, using the listener's actual
 port/folder snapshot. Running is published only after a successful socket bind.
 An occupied port returns the service and UI to stopped and releases its resources.
+The listener accepts sessions on current LAN addresses and loopback. Wi-Fi and
+Ethernet changes leave the process's default network selection to Android.
+Accepted sockets use TCP keepalive with the operating system's probe intervals.
+A healthy connection can remain idle with its disc mounted. Once the first byte
+of a NETISO request arrives, the client has 30 seconds to send the complete
+header and any request payload. An incomplete request that reaches the deadline
+closes the connection and frees its slot. Unknown or unsupported commands also
+close the connection when there is no defined error response.
 
 Repeated start commands leave the existing listener and clients intact. A settings
 restart closes the previous listener and clients before starting a replacement on
-the service's single executor. An intentional stop releases all sockets, locks,
-network callbacks and the foreground notification. `START_STICKY` reconstructs
+the service's single executor. An intentional stop releases all sockets, locks
+and the foreground notification. `START_STICKY` reconstructs
 the listener from saved settings after an OS process restart; existing TCP
 connections cannot survive process death. Force-stop, reboot and explicit user
 stops do not automatically start the server.
@@ -31,6 +39,13 @@ the app's core function and cannot use FCM to wake the client. The prompt falls
 back to the system battery optimization settings if the direct request is absent.
 Notification permission is requested on Android 13+ when starting the server;
 denying it does not block server startup.
+
+Through Android 13, the service also holds a high-performance Wi-Fi lock.
+Android 14 and newer provide a low-latency lock that is effective only when the
+screen is on and the app is in the foreground. Screen-off playback on those
+versions relies on the foreground service, CPU lock and the system battery
+exemption. Wi-Fi availability is still governed by the device.
+See [Android Wi-Fi lock behavior](https://developer.android.com/reference/android/net/wifi/WifiManager#WIFI_MODE_FULL_HIGH_PERF).
 
 Keeping the server active uses more battery. Manufacturer-specific battery
 restrictions may also require allowing unrestricted background operation in the
@@ -74,3 +89,10 @@ For screen locking and prolonged idle, validate on a device with Android 6+:
 
 Repeat lifecycle checks on API 14, API 21 and a current Android version; emulator
 or host tests cannot validate a physical device's Wi-Fi sleep behavior.
+
+To measure recovery from a lost client, set the server's connection limit to one
+and mount a disc on a PS3. Disconnect the PS3's network link while leaving the
+server online. From another LAN device, attempt to open a NETISO session until
+the server accepts it and record how long that took. The TCP keepalive interval
+depends on the Android device. Repeat with the PS3 connected and idle to verify
+that the mounted disc still reads after the same interval.

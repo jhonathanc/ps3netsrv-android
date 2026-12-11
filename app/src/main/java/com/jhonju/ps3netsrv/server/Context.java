@@ -1,18 +1,26 @@
 package com.jhonju.ps3netsrv.server;
 
+import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.Closeable;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import android.content.ContentResolver;
 
@@ -29,14 +37,24 @@ import android.content.ContentResolver;
  * @author JCorrêa
  */
 public class Context implements Closeable {
+  static final int REQUEST_TIMEOUT_MS = 30_000;
+  private static final int MAX_DIRECTORY_ENTRY_NAME_BYTES = 255;
   private Socket socket;
   private final ContentResolver contentResolver;
   private final android.content.Context androidContext;
-  private final byte[] outputBuffer = new byte[BinaryUtils.BUFFER_SIZE];
+  private final long requestTimeoutNanos;
+  private RequestInputStream requestInput;
+  private byte[] outputBuffer;
 
   private final List<String> rootDirectories;
   private Set<IFile> file;
-  private CDSectorSize cdSectorSize;
+  private Set<IFile> directories;
+  private Iterator<IFile> directoryIterator = Collections.<IFile>emptyList().iterator();
+  private Iterator<IFile> directoryEntries = Collections.<IFile>emptyList().iterator();
+  private final Set<String> listedNames = new HashSet<>();
+  private OutputStream writeStream;
+  private CDSectorSize cdSectorSize = CDSectorSize.CD_SECTOR_2352;
+  private int cdDataOffset = 24;
 
   /**
    * Constructs a Context for a new client connection.
@@ -46,18 +64,17 @@ public class Context implements Closeable {
    * @param contentResolver Android ContentResolver for file access
    */
   public Context(Socket socket, List<String> rootDirectories, ContentResolver contentResolver, android.content.Context androidContext) {
+    this(socket, rootDirectories, contentResolver, androidContext, REQUEST_TIMEOUT_MS);
+  }
+
+  Context(Socket socket, List<String> rootDirectories, ContentResolver contentResolver,
+      android.content.Context androidContext, int requestTimeoutMs) {
     this.rootDirectories = java.util.Objects.requireNonNull(rootDirectories, "rootDirectories cannot be null");
     this.socket = java.util.Objects.requireNonNull(socket, "socket cannot be null");
     this.contentResolver = java.util.Objects.requireNonNull(contentResolver, "contentResolver cannot be null");
     this.androidContext = java.util.Objects.requireNonNull(androidContext, "androidContext cannot be null");
-    this.cdSectorSize = CDSectorSize.CD_SECTOR_2352;
-    try {
-      // Mounted discs can remain idle while the PS3 uses cached data or the XMB.
-      // Keep the session until the peer disconnects or the server closes it.
-      socket.setSoTimeout(0);
-    } catch (SocketException e) {
-      FileLogger.logWarning("Failed to set socket timeout", e);
-    }
+    if (requestTimeoutMs <= 0) throw new IllegalArgumentException("Request timeout must be positive");
+    this.requestTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs);
   }
 
   /**
@@ -83,6 +100,7 @@ public class Context implements Closeable {
   }
 
   public byte[] getOutputBuffer() {
+    if (outputBuffer == null) outputBuffer = new byte[BinaryUtils.BUFFER_SIZE];
     return outputBuffer;
   }
 
@@ -109,8 +127,13 @@ public class Context implements Closeable {
    * 
    * @param cdSectorSize The new sector size
    */
-  public void setCdSectorSize(CDSectorSize cdSectorSize) {
+  public void setCdSectorSize(CDSectorSize cdSectorSize, int dataOffset) {
     this.cdSectorSize = cdSectorSize;
+    this.cdDataOffset = dataOffset;
+  }
+
+  public int getCdDataOffset() {
+    return cdDataOffset;
   }
 
   /**
@@ -125,6 +148,53 @@ public class Context implements Closeable {
       throw new IOException("Socket is not connected");
     }
     return socket.getInputStream();
+  }
+
+  ByteBuffer readRequestHeader(int size) throws IOException {
+    if (requestInput == null) requestInput = new RequestInputStream(getInputStream());
+    // Mounted discs can remain idle while the PS3 uses cached data or the XMB.
+    requestInput.setTimeout(0);
+    requestInput.waitingForHeader = true;
+    return readRequestData(size);
+  }
+
+  /** Receive request bytes using the same deadline as the header. */
+  public ByteBuffer readRequestData(int size) throws IOException {
+    return BinaryUtils.readCommandData(requestInput == null ? getInputStream() : requestInput, size);
+  }
+
+  private final class RequestInputStream extends FilterInputStream {
+    private boolean waitingForHeader;
+    private long deadlineNanos;
+    private int timeoutMs = -1;
+
+    RequestInputStream(InputStream input) {
+      super(input);
+    }
+
+    private void setTimeout(int milliseconds) throws IOException {
+      if (milliseconds == timeoutMs) return;
+      socket.setSoTimeout(milliseconds);
+      timeoutMs = milliseconds;
+    }
+
+    @Override
+    public int read(byte[] buffer, int offset, int length) throws IOException {
+      if (waitingForHeader) {
+        int received = in.read(buffer, offset, length);
+        if (received > 0) {
+          waitingForHeader = false;
+          deadlineNanos = System.nanoTime() + requestTimeoutNanos;
+        }
+        return received;
+      }
+
+      long remainingNanos = deadlineNanos - System.nanoTime();
+      if (remainingNanos <= 0) throw new SocketTimeoutException("Timed out while reading the NETISO request");
+      // Round up because zero would disable the socket timeout.
+      setTimeout((int) (TimeUnit.NANOSECONDS.toMillis(remainingNanos - 1) + 1));
+      return in.read(buffer, offset, length);
+    }
   }
 
   /**
@@ -183,6 +253,61 @@ public class Context implements Closeable {
     return file;
   }
 
+  public void setDirectories(Set<IFile> directories) {
+    while (directoryEntries.hasNext()) closeFile(directoryEntries.next());
+    closeFiles(this.directories);
+    this.directories = directories;
+    this.directoryIterator = directories != null
+        ? directories.iterator() : Collections.<IFile>emptyList().iterator();
+    this.directoryEntries = Collections.<IFile>emptyList().iterator();
+    listedNames.clear();
+  }
+
+  public Set<IFile> getDirectories() {
+    return directories;
+  }
+
+  public IFile nextDirectoryEntry() throws IOException {
+    while (true) {
+      while (directoryEntries.hasNext()) {
+        IFile entry = directoryEntries.next();
+        boolean selected = false;
+        try {
+          String name = entry.getName();
+          selected = name != null && !name.isEmpty() && !name.equals(".") && !name.equals("..")
+              && name.indexOf('\0') < 0
+              && name.getBytes(StandardCharsets.UTF_8).length <= MAX_DIRECTORY_ENTRY_NAME_BYTES
+              && listedNames.add(name);
+          if (selected) return entry;
+        } finally {
+          if (!selected) closeFile(entry);
+        }
+      }
+      if (!directoryIterator.hasNext()) {
+        setDirectories(null);
+        return null;
+      }
+      IFile[] entries = directoryIterator.next().listFiles();
+      if (entries != null) directoryEntries = Arrays.asList(entries).iterator();
+    }
+  }
+
+  public void setWriteStream(OutputStream stream) {
+    OutputStream previous = writeStream;
+    writeStream = stream;
+    if (previous != null) {
+      try {
+        previous.close();
+      } catch (IOException e) {
+        FileLogger.logWarning("Error closing write stream", e);
+      }
+    }
+  }
+
+  public OutputStream getWriteStream() {
+    return writeStream;
+  }
+
   /**
    * Checks if the server is in read-only mode.
    * 
@@ -207,6 +332,8 @@ public class Context implements Closeable {
   public void close() {
     // Close all open files
     setFile(null);
+    setDirectories(null);
+    setWriteStream(null);
 
     // Close the socket connection
     if (socket != null && !socket.isClosed()) {

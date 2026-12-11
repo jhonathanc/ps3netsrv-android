@@ -29,6 +29,7 @@ public class LocalizationTest {
         String saved = preferences.getString(key, null);
         Locale originalLocale = Locale.getDefault();
         String originalLanguage = LocaleHelper.getLanguage(app);
+        Context activeServerContext = LocaleHelper.followLanguage(app);
         try {
             String[] expectedSave = {"Salva", "Save", "Guardar", "Salvar", "保存", "Simpen"};
             String[] expectedStart = {"Avvia server", "Start server", "Iniciar servidor",
@@ -37,6 +38,7 @@ public class LocalizationTest {
                 Context localized = LocaleHelper.setLocale(app, language.getCode());
                 int index = language.getIndex();
                 assertEquals(expectedSave[index], localized.getString(R.string.save));
+                assertEquals(expectedSave[index], activeServerContext.getString(R.string.save));
                 assertEquals(expectedStart[index], localized.getString(R.string.start_server));
                 assertEquals(language.getCode(), LocaleHelper.getLanguage(localized));
                 assertEquals(6, localized.getResources().getStringArray(R.array.languages).length);

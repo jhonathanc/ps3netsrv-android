@@ -58,7 +58,9 @@ def main():
     argfile = BUILD / 'javac.args'
     argfile.write_text('\n'.join('"' + s.replace('\\', '/') + '"' for s in compile_args), encoding='utf-8')
     subprocess.run([javac, '@' + str(argfile)], check=True)
-    for test in ['ProtocolRegressionTest', 'FileRegressionTest', 'ModernizationRegressionTest', 'StateRegressionTest']:
+    for test in ['ProtocolRegressionTest', 'FileRegressionTest', 'ModernizationRegressionTest',
+                 'StateRegressionTest', 'ChdRegressionTest',
+                 'com.jhonju.ps3netsrv.server.io.chd.ChdCodecRegressionTest']:
         subprocess.run([java, '-Xmx512m', '-cp', str(classes) + os.pathsep + str(json_jar),
                         test, str(BUILD)], check=True)
 

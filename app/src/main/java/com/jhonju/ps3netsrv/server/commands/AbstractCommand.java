@@ -14,7 +14,6 @@ public abstract class AbstractCommand implements ICommand {
   protected byte[] ERROR_CODE_BYTEARRAY = BinaryUtils.intToBytesBE(ERROR_CODE);
   protected final byte[] SUCCESS_CODE_BYTEARRAY = BinaryUtils.intToBytesBE(0);
   protected static final int EMPTY_SIZE = 0;
-  protected static final int BYTES_TO_SKIP = 24;
   protected static final short MILLISECONDS_IN_SECOND = 1000;
 
   public AbstractCommand(Context ctx) {

@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -9,7 +10,6 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
-import androidx.annotation.RequiresApi;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -51,12 +51,19 @@ public class ServerLifecycleTest {
   }
 
   private void awaitState(ServerState.Status status) throws Exception {
+    awaitState(status, null);
+  }
+
+  private void awaitState(ServerState.Status status, ServerState previous) throws Exception {
     long deadline = System.currentTimeMillis() + 5000;
+    ServerState current = PS3NetService.getState().getValue();
     while (System.currentTimeMillis() < deadline) {
-      if (PS3NetService.getState().getValue().status == status) return;
+      if (current.status == status && current != previous) return;
       Thread.sleep(20);
+      current = PS3NetService.getState().getValue();
     }
-    assertEquals(status, PS3NetService.getState().getValue().status);
+    assertEquals(status, current.status);
+    assertNotSame("The server must publish a new state", previous, current);
   }
 
   @Before
@@ -141,10 +148,11 @@ public class ServerLifecycleTest {
       });
       InstrumentationRegistry.getInstrumentation().waitForIdleSync();
       assertConnectionResponds(client);
+      ServerState beforeRestart = PS3NetService.getState().getValue();
       onMain(() -> PS3NetService.restart(context));
       // The old accepted socket must be closed even if the client stays idle.
       assertEquals(-1, client.getInputStream().read());
-      awaitState(ServerState.Status.RUNNING);
+      awaitState(ServerState.Status.RUNNING, beforeRestart);
       try (Socket replacement = new Socket("127.0.0.1", port)) {
         replacement.setSoTimeout(3000);
         assertConnectionResponds(replacement);
@@ -170,7 +178,6 @@ public class ServerLifecycleTest {
     assertRunningScreen();
   }
 
-  @RequiresApi(Build.VERSION_CODES.M)
   @SdkSuppress(minSdkVersion = 23)
   @Test
   public void exemptServerKeepsExistingAndNewConnectionsDuringDoze() throws Exception {
@@ -215,7 +222,7 @@ public class ServerLifecycleTest {
     }
   }
 
-  @RequiresApi(Build.VERSION_CODES.LOLLIPOP)
+  @TargetApi(Build.VERSION_CODES.LOLLIPOP)
   private void shell(String command) throws Exception {
     ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
         .getUiAutomation().executeShellCommand(command);

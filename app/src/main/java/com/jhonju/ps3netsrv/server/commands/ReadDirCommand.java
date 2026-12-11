@@ -6,6 +6,7 @@ import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.IFile;
+import com.jhonju.ps3netsrv.server.io.chd.ChdFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
@@ -132,7 +133,7 @@ public class ReadDirCommand extends AbstractCommand {
   public void executeTask() throws IOException, PS3NetSrvException {
     List<ReadDirEntry> entries = new ArrayList<>();
     Set<String> addedNames = new HashSet<>();
-    Set<IFile> directories = ctx.getFile();
+    Set<IFile> directories = ctx.getDirectories();
 
     if (directories != null) {
       for (IFile file : directories) {
@@ -160,7 +161,7 @@ public class ReadDirCommand extends AbstractCommand {
                   continue;
                 }
                 if (addedNames.add(fileName)) {
-                  ReadDirEntry entry = new ReadDirEntry(f.isDirectory() ? EMPTY_SIZE : f.length(),
+                  ReadDirEntry entry = new ReadDirEntry(f.isDirectory() ? EMPTY_SIZE : ChdFile.listedLength(f),
                       f.lastModified() / MILLISECONDS_IN_SECOND, f.isDirectory(), fileName);
                   entries.add(entry);
                 }

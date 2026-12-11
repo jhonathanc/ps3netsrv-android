@@ -8,9 +8,10 @@
     <string name="hello_second_fragment">Hola, segundo fragmento. Argumento: %1$s</string>
     <string name="port">Puerto:</string>
     <string name="folder">Carpeta:</string>
-    <string name="negativePortValue">El puerto debe ser mayor que 1024.</string>
+    <string name="negativePortValue">El puerto debe estar entre 1024 y 65535.</string>
     <string name="invalidPortValue">Puerto inválido</string>
     <string name="invalidFolder">Carpeta no válida</string>
+    <string name="shared_folder_unavailable">%1$s\nCarpeta compartida no disponible</string>
     <string name="saveSuccess">Se ha guardado la configuración</string>
     <string name="save">Guardar</string>
     <string name="title_activity_settings">Configuración</string>
@@ -24,6 +25,7 @@
     <string name="rbAllowed">Permitidos</string>
     <string name="rbBlocked">Bloqueados</string>
     <string name="ipAddress">Dirección IP:</string>
+    <string name="invalid_ip_address">Introduce una dirección IPv4 completa.</string>
     <string name="add">Añadir</string>
     <string name="ipRemoved">"IP eliminada: "</string>
     <string name="folderRemoved">"Carpeta eliminada: "</string>
@@ -70,7 +72,6 @@
     <string name="error_file_not_writable">No se puede escribir en el archivo o el archivo no existe</string>
     <string name="notification_channel_name">Servicio en segundo plano de PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv se está ejecutando en segundo plano</string>
-    <string name="language_changed_dialog_message">Idioma cambiado. La aplicación necesita reiniciarse para aplicar los cambios. El servidor se reiniciará.</string>
     <string name="server_restart_prompt">El servidor está en ejecución. ¿Reiniciar para aplicar los cambios?</string>
     <string name="error_blocked_connection">Conexión rechazada: %s</string>
     <string name="error_connection_limit_reached">Se ha alcanzado el límite de conexiones</string>

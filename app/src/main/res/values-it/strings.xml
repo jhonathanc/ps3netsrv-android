@@ -6,9 +6,10 @@
     <string name="hello_second_fragment">Ciao, secondo frammento. Argomento: %1$s</string>
     <string name="port">Porta:</string>
     <string name="folder">Cartella:</string>
-    <string name="negativePortValue">La porta deve essere maggiore di 1024.</string>
+    <string name="negativePortValue">La porta deve essere compresa tra 1024 e 65535.</string>
     <string name="invalidPortValue">Porta non valida</string>
     <string name="invalidFolder">Cartella non valida</string>
+    <string name="shared_folder_unavailable">%1$s\nCartella condivisa non disponibile</string>
     <string name="saveSuccess">Le impostazioni sono state salvate</string>
     <string name="save">Salva</string>
     <string name="title_activity_settings">Impostazioni</string>
@@ -22,6 +23,7 @@
     <string name="rbAllowed">Consentiti</string>
     <string name="rbBlocked">Bloccati</string>
     <string name="ipAddress">Indirizzo IP:</string>
+    <string name="invalid_ip_address">Inserisci un indirizzo IPv4 completo.</string>
     <string name="add">Aggiungi</string>
     <string name="ipRemoved">"Indirizzo IP rimosso: "</string>
     <string name="folderRemoved">"Cartella rimossa: "</string>
@@ -68,7 +70,6 @@
     <string name="error_file_not_writable">Il file non è scrivibile o non esiste</string>
     <string name="notification_channel_name">Servizio in background PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv è in esecuzione in background</string>
-    <string name="language_changed_dialog_message">Lingua cambiata. L\'applicazione deve essere riavviata per applicare le modifiche. Il server verrà riavviato.</string>
     <string name="server_restart_prompt">Il server è in esecuzione. Riavviare per applicare le modifiche?</string>
     <string name="error_blocked_connection">Connessione rifiutata: %s</string>
     <string name="error_connection_limit_reached">Limite di connessioni raggiunto</string>

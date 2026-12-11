@@ -4,13 +4,16 @@ import android.database.Cursor;
 import android.os.ParcelFileDescriptor;
 import java.io.*;
 public class ContentResolver {
+  public int queryCount;
   public static File file(Uri uri) {
     String name=uri.toString(); return new File(name.startsWith("content:") ? name.substring(8) : name);
   }
   public ParcelFileDescriptor openFileDescriptor(Uri uri,String mode) throws IOException { return new ParcelFileDescriptor(file(uri)); }
   public InputStream openInputStream(Uri uri) throws IOException { return new FileInputStream(file(uri)); }
   public OutputStream openOutputStream(Uri uri) throws IOException { return new FileOutputStream(file(uri)); }
+  public OutputStream openOutputStream(Uri uri,String mode) throws IOException { return openOutputStream(uri); }
   public Cursor query(Uri uri,String[] projection,String selection,String[] args,String order) {
+    queryCount++;
     final File[] children=file(uri).listFiles();
     return new Cursor() {
       int index=-1;

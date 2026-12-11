@@ -2,8 +2,10 @@ package com.jhonju.ps3netsrv.server.commands;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
+import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
+import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -19,21 +21,30 @@ public class GetDirSizeCommand extends FileCommand {
   @Override
   public void executeTask() throws IOException, PS3NetSrvException {
     Set<IFile> files = getFile();
+    long size = files.isEmpty() ? ERROR_CODE : 0;
     try {
-      long size = 0;
       for (IFile file : files) {
-        size += calculateFileSize(file);
+        if (file instanceof FileCustom && file.isDirectory()) {
+          try (IFile root = ((FileCustom) file).scopedToTree()) {
+            size += calculateFileSize(root);
+          }
+        } else {
+          size += calculateFileSize(file);
+        }
       }
-      send(BinaryUtils.longToBytesBE(size));
+    } catch (IOException e) {
+      FileLogger.logWarning("Could not calculate directory size", e);
+      size = ERROR_CODE;
     } finally {
       Context.closeFiles(files);
     }
+    send(BinaryUtils.longToBytesBE(size));
   }
 
   private static long calculateFileSize(IFile file) throws IOException {
-    if (!file.isDirectory()) return file.length();
+    if (!file.isDirectory()) return file.storageLength();
     IFile[] children = file.listFiles();
-    if (children == null) return 0;
+    if (children == null) throw new IOException("Could not list " + file.getName());
     try {
       long size = 0;
       for (IFile child : children) {

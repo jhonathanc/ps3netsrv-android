@@ -44,6 +44,7 @@ public class ContextHandler extends Thread {
   private static final AtomicInteger simultaneousConnections = new AtomicInteger(0);
   private boolean connectionReserved;
   private final Consumer<ContextHandler> onClosed;
+  private final int requestTimeoutMs;
 
   @Override
   public synchronized void start() {
@@ -105,6 +106,12 @@ public class ContextHandler extends Thread {
   ContextHandler(Socket socket, List<String> folderPaths,
       ContentResolver contentResolver, Thread.UncaughtExceptionHandler exceptionHandler,
       android.content.Context androidContext, Consumer<ContextHandler> onClosed) {
+    this(socket, folderPaths, contentResolver, exceptionHandler, androidContext, onClosed, Context.REQUEST_TIMEOUT_MS);
+  }
+
+  ContextHandler(Socket socket, List<String> folderPaths,
+      ContentResolver contentResolver, Thread.UncaughtExceptionHandler exceptionHandler,
+      android.content.Context androidContext, Consumer<ContextHandler> onClosed, int requestTimeoutMs) {
     super();
     setUncaughtExceptionHandler(exceptionHandler);
     this.socket = socket;
@@ -112,16 +119,17 @@ public class ContextHandler extends Thread {
     this.contentResolver = contentResolver;
     this.androidContext = androidContext;
     this.onClosed = onClosed;
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   @Override
   public void run() {
     com.jhonju.ps3netsrv.server.Context ctx = null;
     try {
-      ctx = new com.jhonju.ps3netsrv.server.Context(socket, folderPaths, contentResolver, androidContext);
+      ctx = new Context(socket, folderPaths, contentResolver, androidContext, requestTimeoutMs);
       while (ctx.isSocketConnected()) {
         try {
-          ByteBuffer packet = BinaryUtils.readCommandData(ctx.getInputStream(), CMD_DATA_SIZE);
+          ByteBuffer packet = ctx.readRequestHeader(CMD_DATA_SIZE);
           if (packet == null)
             break;
           if (BinaryUtils.isByteArrayEmpty(packet.array()))
@@ -155,7 +163,7 @@ public class ContextHandler extends Thread {
     ENetIsoCommand opCode = ENetIsoCommand.valueOf(buffer.getShort(IDX_OP_CODE));
 
     if (opCode == null) {
-      throw new PS3NetSrvException(
+      throw new IOException(
           ctx.getAndroidContext().getString(R.string.error_invalid_opcode, buffer.getShort(IDX_OP_CODE)));
     }
     FileLogger.logCommand(opCode.name(), buffer.array());
@@ -185,14 +193,16 @@ public class ContextHandler extends Thread {
         command = new CreateFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
         break;
       case NETISO_CMD_WRITE_FILE:
-        command = new WriteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), buffer.getInt(IDX_CMD_DATA_2));
+        command = new WriteFileCommand(ctx, buffer.getInt(IDX_CMD_DATA_2));
         break;
       case NETISO_CMD_MKDIR:
         command = new MakeDirCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
         break;
       case NETISO_CMD_RMDIR:
+        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), true);
+        break;
       case NETISO_CMD_DELETE_FILE:
-        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
+        command = new DeleteFileCommand(ctx, buffer.getShort(IDX_CMD_DATA_1), false);
         break;
       case NETISO_CMD_GET_DIR_SIZE:
         command = new GetDirSizeCommand(ctx, buffer.getShort(IDX_CMD_DATA_1));
@@ -204,7 +214,7 @@ public class ContextHandler extends Thread {
         command = new ReadDirEntryCommandV2(ctx);
         break;
       default:
-        throw new PS3NetSrvException(
+        throw new IOException(
             ctx.getAndroidContext().getString(R.string.error_opcode_not_implemented, opCode.name()));
     }
     command.executeTask();

@@ -1,11 +1,11 @@
 package com.jhonju.ps3netsrv.server.io;
 
 import android.os.Build;
+import android.provider.DocumentsContract;
 
 import androidx.annotation.RequiresApi;
 
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
-import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
@@ -18,6 +18,8 @@ import java.util.Calendar;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,14 +37,23 @@ import java.util.TimeZone;
 public class VirtualIsoFile implements IFile {
 
   private static final int SECTOR_SIZE = 2048;
+  private static final int OPEN_FILE_CACHE_SIZE = 8;
+  private static final int FIRST_PATH_TABLE_LBA = 20;
+  private static final int FIRST_DIRECTORY_LBA = 32;
+  private static final byte[] CURRENT_DIRECTORY = {0};
+  private static final byte[] PARENT_DIRECTORY = {1};
 
-  private static final int PATH_TABLE_ENTRY_ESTIMATE = 32;
+  private static final int MAX_DIRECTORY_COUNT = 0xffff;
+  private static final int MAX_DIRECTORY_RECORD_SIZE = 254;
+  private static final int RECORD_HEADER_SIZE = 33;
+  private static final int SYSTEM_USE_BYTES = 6;
 
   // Multi-extent support - max size per extent (~4GB, sector-aligned)
   private static final long MULTIEXTENT_PART_SIZE = 0xFFFFF800L;
 
   // ISO 9660 file flags
   private static final byte ISO_FILE = 0x00;
+  private static final byte ISO_DIRECTORY = 0x02;
 
   private static final byte ISO_MULTIEXTENT = (byte) 0x80;
 
@@ -51,7 +62,6 @@ public class VirtualIsoFile implements IFile {
 
   private final IFile rootFile;
 
-  private final android.content.Context context;
   private final String volumeName;
 
   // PS3 Mode fields
@@ -62,11 +72,10 @@ public class VirtualIsoFile implements IFile {
   private int fsBufSize;
   private long totalSize;
 
-  private DirList rootList;
   private List<FileEntry> allFiles;
 
-  // Lock object for thread-safe access to fsBuf
-  private final Object fsBufLock = new Object();
+  private final List<IFile> sources = new ArrayList<>();
+  private final Map<IFile, IFile> openFiles = new LinkedHashMap<>(OPEN_FILE_CACHE_SIZE, 0.75f, true);
 
   /**
    * Represents a mapped file within the virtual ISO filesystem.
@@ -76,8 +85,9 @@ public class VirtualIsoFile implements IFile {
    */
   private static class FileEntry {
     String name;
+    String sourceName;
     long size;
-    int rlba;
+    long rlba;
     long startOffset;
     long endOffset;
 
@@ -96,12 +106,49 @@ public class VirtualIsoFile implements IFile {
    */
   private static class DirList {
     String name;
+    String sourceName;
     DirList parent;
-    int idx;
-    int lba;
-    int sizeBytes;
-    byte[] content;
     final List<FileEntry> files = new ArrayList<>();
+  }
+
+  private static class DirectoryLayout {
+    final DirList source;
+    final DirectoryLayout parent;
+    final List<DirectoryRecord> records = new ArrayList<>();
+    byte[] identifier;
+    int number;
+    int lba;
+    int size;
+
+    DirectoryLayout(DirList source, DirectoryLayout parent) {
+      this.source = source;
+      this.parent = parent == null ? this : parent;
+    }
+  }
+
+  private static class DirectoryRecord {
+    final FileEntry file;
+    final DirectoryLayout directory;
+    byte[] identifier;
+
+    DirectoryRecord(FileEntry file, DirectoryLayout directory) {
+      this.file = file;
+      this.directory = directory;
+    }
+
+    String name(boolean joliet) {
+      if (file != null) return joliet ? file.sourceName : file.name;
+      return joliet ? directory.source.sourceName : directory.source.name;
+    }
+
+    int extents() {
+      return file == null ? 1 : file.extentParts;
+    }
+
+    void setIdentifier(byte[] identifier) {
+      this.identifier = identifier;
+      if (directory != null) directory.identifier = identifier;
+    }
   }
 
   private static final Comparator<String> NAME_ORDER =
@@ -119,11 +166,14 @@ public class VirtualIsoFile implements IFile {
     if (rootDir == null) {
       throw new IOException("root dir should not be null");
     }
-    this.context = context;
     this.rootFile = rootDir;
+    IFile scanRoot = rootDir instanceof FileCustom ? ((FileCustom) rootDir).scopedToTree() : rootDir;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && rootDir instanceof DocumentFileCustom) {
+      scanRoot = ((DocumentFileCustom) rootDir).forMount(context);
+    }
 
     // The original server uses the protocol prefix to select DVD or PS3 mode.
-    String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(rootDir);
+    String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(scanRoot);
     if (Boolean.TRUE.equals(requestedPs3Mode) && detectedTitleId == null) {
       throw new IOException("Missing PS3 title ID for virtual PS3 ISO");
     }
@@ -133,193 +183,77 @@ public class VirtualIsoFile implements IFile {
     if (ps3Mode) {
       this.volumeName = "PS3VOLUME";
     } else {
-      this.volumeName = rootDir.getName() != null ? rootDir.getName().toUpperCase(Locale.US) : "DVDVIDEO";
+      String name = rootDir.getName();
+      this.volumeName = name == null ? "DVDVIDEO" : name;
     }
-    build();
+    if (scanRoot != rootDir) sources.add(scanRoot);
+    try {
+      build(scanRoot);
+    } catch (IOException | RuntimeException | Error e) {
+      close();
+      throw e;
+    }
   }
 
-  private void build() throws IOException {
+  /**
+   * Builds both directory hierarchies from one source scan. The primary ISO 9660 and Joliet
+   * descriptors each point to their own directory records and little- and big-endian path tables.
+   * Both sets of directory records point to the same file extents.
+   *
+   * <p>File offsets are first computed relative to the start of the payload area. After placing
+   * both sets of path tables and directory records on 2048-byte sector boundaries, that area's
+   * first sector is added to each file's relative offset. Only the metadata is stored in memory.
+   * File data is read from the source on demand, and the declared volume includes trailing padding.
+   */
+  private void build(IFile scanRoot) throws IOException {
     allFiles = new ArrayList<>();
-    rootList = new DirList();
-    rootList.name = "";
-    rootList.parent = rootList;
-    rootList.idx = 1;
-
+    DirList root = new DirList();
     List<DirList> allDirs = new ArrayList<>();
-    allDirs.add(rootList);
+    allDirs.add(root);
+    scanDirectory(scanRoot, root, allDirs);
 
-    scanDirectory(rootFile, rootList, allDirs);
-
-    // 1.5. Map parents to children for DFS/BFS traversals
-    // This is needed for both DFS file layout (Phase 2) and BFS Path Table (Phase
-    // 4)
     Map<DirList, List<DirList>> childrenMap = new HashMap<>();
     for (DirList dir : allDirs) {
-      if (dir.parent != null && dir != rootList) {
+      if (dir.parent != null) {
         childrenMap.computeIfAbsent(dir.parent, parent -> new ArrayList<>()).add(dir);
       }
     }
+    long fileSectors = scanFilesDFS(root, 0, allFiles, childrenMap);
+    List<DirectoryLayout> primary = layoutDirectories(root, childrenMap, false);
+    List<DirectoryLayout> joliet = layoutDirectories(root, childrenMap, true);
+    int primaryTableSize = pathTableSize(primary);
+    int jolietTableSize = pathTableSize(joliet);
+    int primaryTableSectors = (int) sectors(primaryTableSize);
+    int jolietTableSectors = (int) sectors(jolietTableSize);
+    int jolietTableLba = FIRST_PATH_TABLE_LBA + 2 * primaryTableSectors;
+    int primaryDirectoryLba = Math.max(FIRST_DIRECTORY_LBA, jolietTableLba + 2 * jolietTableSectors);
+    int jolietDirectoryLba = placeDirectories(primary, primaryDirectoryLba);
+    int filesStartLba = placeDirectories(joliet, jolietDirectoryLba);
+    long usedSectors = filesStartLba + fileSectors;
+    long finalVolumeSize = ((usedSectors + 31) & ~31L) + 32;
+    if (finalVolumeSize > 0xffffffffL) throw new IOException("Virtual ISO exceeds the supported volume size");
 
-    // 2. Calculate sizes and assign Relative LBAs for files
-    // Use DFS Traversal to match C++ makeps3iso behavior (recursive walk)
-    // This ensures physical file order matches the reference implementation.
-    // NOTE: passing 'filesStartLba' not possible here as it is not calculated yet.
-    // However, rlba must be aligned relative to filesStartLba.
-    // We can assume filesStartLba will be aligned to 32 sectors (Phase 5).
-    // So if we align rlba to 32 sectors, the absolute lba will also be aligned.
-    int currentFileSectorOffset = 0;
-    allFiles = new ArrayList<>();
-    currentFileSectorOffset = scanFilesDFS(rootList, currentFileSectorOffset, allFiles, childrenMap);
-
-    int filesSizeSectors = currentFileSectorOffset;
-
-    // 4. Generate Path Tables
-
-    // ISO 9660 requires Path Table to be sorted by:
-    // 1. Parent Directory Number (Ascending)
-    // 2. Directory Identifier (Ascending)
-    // To achieve this, we must traverse the directory tree in Level Order (BFS),
-    // and sort siblings by name.
-
-    // childrenMap is already built in Phase 1.5
-
-    // Now perform BFS to rebuild allDirs in correct order
-    List<DirList> sortedDirs = new ArrayList<>();
-
-    // Queue for BFS
-    List<DirList> queue = new ArrayList<>();
-    queue.add(rootList);
-
-    // Initial root setup
-    rootList.idx = 1;
-    sortedDirs.add(rootList);
-
-    // We use a simple pointer instead of actual Queue to avoid auto-boxing
-    // overhead/complexity
-    int queuePtr = 0;
-    while (queuePtr < queue.size()) {
-      DirList parent = queue.get(queuePtr++);
-
-      List<DirList> children = childrenMap.get(parent);
-      if (children != null) {
-        // Sort siblings by name
-        children.sort(DIRECTORY_ORDER);
-
-        for (DirList child : children) {
-          // Assign index based on position in the FINAL sorted list
-          // (sortedDirs size + 1 because ISO indices are 1-based)
-          child.idx = sortedDirs.size() + 1;
-          sortedDirs.add(child);
-          queue.add(child);
-        }
-      }
-    }
-
-    // Replace the original list with the sorted one
-    allDirs.clear();
-    allDirs.addAll(sortedDirs);
-
-    byte[] pathTableL = generatePathTable(allDirs, false);
-    //byte[] pathTableM = generatePathTable(allDirs, true);
-    byte[] pathTableM;
-
-    int pathTableSize = pathTableL.length;
-    int pathTableSectors = (pathTableSize + SECTOR_SIZE - 1) / SECTOR_SIZE;
-
-    // 5. Calculate Layout
-    // PS3 ISO Layout (based on makeps3iso.c):
-    // 0-15: System Area / Unused
-    // 16: PVD
-    // 17-19: Unused / Terminator (17)
-    // 20: Path Table L
-    // ..: Path Table M
-    // >=32: Directories
-
-    int lba = 20; // Force Path Table L at LBA 20
-    int pathTableL_LBA = lba;
-    lba += pathTableSectors;
-
-    // Path Table M follows immediately
-    int pathTableM_LBA = lba;
-    lba += pathTableSectors;
-
-    // Directories start after Path Tables, but at least at LBA 32
-    if (lba < 32) {
-      lba = 32;
-    }
-
-    for (DirList dir : allDirs) {
-      dir.lba = lba;
-      byte[] content = generateDirectoryContent(dir, allDirs, 0);
-      dir.content = content;
-      dir.sizeBytes = content.length;
-      int sectors = (content.length + SECTOR_SIZE - 1) / SECTOR_SIZE;
-      lba += sectors;
-    }
-
-    int filesStartLba = lba;
-
-    // 7. Fixup Directory Records
-    for (DirList dir : allDirs) {
-      dir.content = generateDirectoryContent(dir, allDirs, filesStartLba);
-    }
-
-    int volumeSize = filesStartLba + filesSizeSectors;
-    int padSectors = 0x20;
-    if ((volumeSize & 0x1F) != 0) {
-      padSectors += (0x20 - (volumeSize & 0x1F));
-    }
-
-    // Ensure total size is a multiple of 32
-    int finalVolumeSize = volumeSize + padSectors;
-    if ((finalVolumeSize & 0x1F) != 0) {
-      finalVolumeSize = (finalVolumeSize + 0x1F) & ~0x1F;
-    }
-
-    // 7. Build fsBuf
     fsBufSize = filesStartLba * SECTOR_SIZE;
-    fsBuf = ByteBuffer.allocate(fsBufSize);
-    fsBuf.order(ByteOrder.LITTLE_ENDIAN);
+    fsBuf = ByteBuffer.allocate(fsBufSize).order(ByteOrder.LITTLE_ENDIAN);
+    totalSize = finalVolumeSize * SECTOR_SIZE;
+    if (ps3Mode) writePS3Sectors(fsBuf, (int) finalVolumeSize);
 
-    Arrays.fill(fsBuf.array(), (byte) 0);
+    writePathTable(primary, FIRST_PATH_TABLE_LBA, ByteOrder.LITTLE_ENDIAN);
+    writePathTable(primary, FIRST_PATH_TABLE_LBA + primaryTableSectors, ByteOrder.BIG_ENDIAN);
+    writePathTable(joliet, jolietTableLba, ByteOrder.LITTLE_ENDIAN);
+    writePathTable(joliet, jolietTableLba + jolietTableSectors, ByteOrder.BIG_ENDIAN);
 
-    // Write PS3-specific sectors 0 and 1 if in PS3 mode
-    if (ps3Mode) {
-      writePS3Sectors(fsBuf, finalVolumeSize);
-    }
+    byte[] date = directoryDate();
+    writeDirectories(primary, filesStartLba, date);
+    writeDirectories(joliet, filesStartLba, date);
+    VirtualIsoDescriptors.write(fsBuf, volumeName, (int) finalVolumeSize,
+        rootRecord(primary.get(0), date), rootRecord(joliet.get(0), date),
+        primaryTableSize, FIRST_PATH_TABLE_LBA, primaryTableSectors,
+        jolietTableSize, jolietTableLba, jolietTableSectors);
 
-    writePVD(fsBuf, pathTableSize, pathTableL_LBA, pathTableM_LBA, rootList, finalVolumeSize);
-
-    // Terminator
-    fsBuf.put(17 * SECTOR_SIZE, (byte) 255);
-    fsBuf.put(17 * SECTOR_SIZE + 1, (byte) 'C');
-    fsBuf.put(17 * SECTOR_SIZE + 2, (byte) 'D');
-    fsBuf.put(17 * SECTOR_SIZE + 3, (byte) '0');
-    fsBuf.put(17 * SECTOR_SIZE + 4, (byte) '0');
-    fsBuf.put(17 * SECTOR_SIZE + 5, (byte) '1');
-    fsBuf.put(17 * SECTOR_SIZE + 6, (byte) 1);
-
-    pathTableL = generatePathTable(allDirs, false);
-    pathTableM = generatePathTable(allDirs, true);
-
-    fsBuf.position(pathTableL_LBA * SECTOR_SIZE);
-    fsBuf.put(pathTableL);
-
-    fsBuf.position(pathTableM_LBA * SECTOR_SIZE);
-    fsBuf.put(pathTableM);
-
-    for (DirList dir : allDirs) {
-      fsBuf.position(dir.lba * SECTOR_SIZE);
-      fsBuf.put(dir.content);
-    }
-
-    totalSize = (long) finalVolumeSize * SECTOR_SIZE;
-
-    // Update file entry cached offsets
-    long filesAreaStartOffset = (long) filesStartLba * SECTOR_SIZE;
-    for (FileEntry f : allFiles) {
-      f.startOffset = filesAreaStartOffset + ((long) f.rlba * SECTOR_SIZE);
-      f.endOffset = f.startOffset + f.size;
+    for (FileEntry file : allFiles) {
+      file.startOffset = (filesStartLba + file.rlba) * SECTOR_SIZE;
+      file.endOffset = file.startOffset + file.size;
     }
   }
 
@@ -381,11 +315,7 @@ public class VirtualIsoFile implements IFile {
     bb.order(ByteOrder.LITTLE_ENDIAN);
   }
 
-  /*
-   * Abstracted scanDirectory to use IFile with DocumentFile optimization
-   */
   private void scanDirectory(IFile dir, DirList dirEntry, List<DirList> allDirs) throws IOException {
-    // Optimization for DocumentFileCustom to avoid slow listFiles()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && dir instanceof DocumentFileCustom) {
       scanDirectoryOptimized((DocumentFileCustom) dir, dirEntry, allDirs);
       return;
@@ -393,31 +323,40 @@ public class VirtualIsoFile implements IFile {
 
     IFile[] files = dir.listFiles();
     if (files == null) {
-      return;
+      throw new IOException("Could not list the mounted directory");
     }
 
-    Arrays.sort(files, FILE_ORDER);
+    scanEntries(Arrays.asList(files), dirEntry, allDirs);
+  }
 
-    // Track multipart base names to avoid duplicates
-    Set<String> processedMultiparts = new HashSet<>();
-
-    for (IFile f : files) {
-      processFile(f, f.getName(), dir, dirEntry, allDirs, processedMultiparts);
+  private void scanEntries(List<IFile> files, DirList dirEntry, List<DirList> allDirs) throws IOException {
+    sources.addAll(files);
+    files.sort(FILE_ORDER);
+    Map<String, IFile> siblings = new HashMap<>();
+    for (IFile file : files) {
+      String name = file.getName();
+      if (name != null && siblings.put(name, file) != null) {
+        throw new IOException("Multiple entries named " + name + " in the mounted directory");
+      }
+    }
+    for (IFile file : files) {
+      processFile(file, file.getName(), dirEntry, allDirs, siblings);
     }
   }
 
-  private void processFile(IFile f, String name, IFile dir, DirList dirEntry, List<DirList> allDirs,
-      Set<String> processedMultiparts) throws IOException {
+  private void processFile(IFile f, String name, DirList dirEntry, List<DirList> allDirs,
+      Map<String, IFile> siblings) throws IOException {
     if (name == null)
       return;
 
     if (f.isDirectory()) {
       DirList child = new DirList();
-      child.name = name;
+      child.name = primaryName(name);
+      child.sourceName = name;
       child.parent = dirEntry;
       allDirs.add(child);
       scanDirectory(f, child, allDirs);
-    } else {
+    } else if (f.isFile()) {
       // Check for multipart files (.66600, .66601, etc.)
       if (isMultipartFile(name)) {
         // Skip non-first parts (.66601, .66602, etc.)
@@ -427,16 +366,13 @@ public class VirtualIsoFile implements IFile {
 
         // This is the first part (.66600), process the whole set
         String baseName = name.substring(0, name.length() - 6); // Remove ".66600"
-        if (!processedMultiparts.add(baseName)) {
-          return;
-        }
-
-        FileEntry fe = createMultipartFileEntry(dir, baseName, f);
+        FileEntry fe = createMultipartFileEntry(siblings, baseName, f);
         dirEntry.files.add(fe);
       } else {
         // Regular single file
         FileEntry fe = new FileEntry();
-        fe.name = name;
+        fe.name = primaryName(name);
+        fe.sourceName = name;
         fe.size = f.length();
         fe.fileParts.add(f);
         fe.isMultipart = false;
@@ -451,73 +387,15 @@ public class VirtualIsoFile implements IFile {
   @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
   private void scanDirectoryOptimized(DocumentFileCustom dir, DirList dirEntry, List<DirList> allDirs)
       throws IOException {
-    // We assume dir.documentFile is a TreeDocumentFile
-    android.net.Uri currentUri = dir.documentFile.getUri();
-    String dirDocId = android.provider.DocumentsContract.getDocumentId(currentUri);
+    String dirDocId = DocumentsContract.getDocumentId(dir.documentFile.getUri());
+    if (!visitedDocIds.add(dirDocId)) throw new IOException("Cycle in the mounted document tree");
 
-    if (!visitedDocIds.add(dirDocId)) {
-      return;
-    }
-
-    android.content.ContentResolver resolver = context.getContentResolver();
-
-    // Use the current URI as the tree base.
-    // DocumentFile.listFiles() uses its own mUri as the treeUri argument.
-    android.net.Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
-        currentUri,
-        dirDocId);
-
-    List<IFile> filesList = new ArrayList<>();
-
-    String[] projection = new String[] {
-        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
-        android.provider.DocumentsContract.Document.COLUMN_SIZE
-    };
-
-    try (android.database.Cursor c = resolver.query(childrenUri, projection, null, null, null)) {
-      if (c != null) {
-        while (c.moveToNext()) {
-          String docId = c.getString(0);
-          String name = c.getString(1);
-          String mimeType = c.getString(2);
-          long size = c.getLong(3);
-
-          if (docId == null || name == null)
-            continue;
-
-          boolean isDir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mimeType);
-
-          // Construct child URI using the CURRENT URI as tree base.
-          // This ensures we stay within the same tree structure.
-          android.net.Uri docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(currentUri, docId);
-
-          androidx.documentfile.provider.DocumentFile docFile;
-          // Use fromSingleUri even for directories because we are manually traversing
-          // them anyway.
-          // fromTreeUri seems to act weirdly with nested tree URIs, resetting them to
-          // root.
-          docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, docUri);
-
-          if (docFile != null) {
-            // Use lazy constructor to avoid I/O
-            filesList.add(new DocumentFileCustom(docFile, resolver, context, name, size, isDir));
-          }
-        }
-      }
-    } catch (Exception e) {
-      FileLogger.logError("Error in scanDirectoryOptimized", e);
-    }
-
-    // Sort files
-    filesList.sort(FILE_ORDER);
-
-    // Track multipart base names
-    Set<String> processedMultiparts = new HashSet<>();
-
-    for (IFile f : filesList) {
-      processFile(f, f.getName(), dir, dirEntry, allDirs, processedMultiparts);
+    try {
+      scanEntries(dir.listChildrenForMount(), dirEntry, allDirs);
+    } catch (RuntimeException e) {
+      throw new IOException("Could not read mounted directory", e);
+    } finally {
+      visitedDocIds.remove(dirDocId);
     }
   }
 
@@ -545,9 +423,11 @@ public class VirtualIsoFile implements IFile {
    * Create a FileEntry for multipart files, merging all parts (.66600, .66601,
    * etc.)
    */
-  private FileEntry createMultipartFileEntry(IFile dir, String baseName, IFile firstPart) throws IOException {
+  private FileEntry createMultipartFileEntry(Map<String, IFile> siblings, String baseName, IFile firstPart)
+      throws IOException {
     FileEntry fe = new FileEntry();
-    fe.name = baseName;
+    fe.name = primaryName(baseName);
+    fe.sourceName = baseName;
     fe.isMultipart = true;
     fe.size = 0;
 
@@ -558,8 +438,8 @@ public class VirtualIsoFile implements IFile {
     // Find and add subsequent parts
     for (int i = 1; i < 100; i++) {
       String partName = baseName + String.format(Locale.US, ".666%02d", i);
-      IFile part = dir.findFile(partName);
-      if (part == null || !part.exists() || !part.isFile()) {
+      IFile part = siblings.get(partName);
+      if (part == null || !part.isFile()) {
         break;
       }
       fe.fileParts.add(part);
@@ -569,388 +449,259 @@ public class VirtualIsoFile implements IFile {
     return fe;
   }
 
-  private byte[] generatePathTable(List<DirList> dirs, boolean msb) {
-    ByteBuffer bb = ByteBuffer.allocate(dirs.size() * PATH_TABLE_ENTRY_ESTIMATE);
-    bb.order(msb ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
-
-    for (DirList d : dirs) {
-      String name = d.name;
-      if (d == rootList)
-        name = "\0";
-      else
-        name = name.toUpperCase(java.util.Locale.US);
-
-      int len_di = name.length();
-      if (d == rootList)
-        len_di = 1;
-
-      bb.put((byte) len_di);
-      bb.put((byte) 0);
-      bb.putInt(d.lba);
-
-      short parentIdx = (short) d.parent.idx;
-      if (d == rootList)
-        parentIdx = 1;
-      bb.putShort(parentIdx);
-
-      if (d == rootList)
-        bb.put((byte) 0);
-      else
-        // Enforce US Locale
-        bb.put(name.toUpperCase(java.util.Locale.US).getBytes(StandardCharsets.US_ASCII));
-
-      if (len_di % 2 != 0)
-        bb.put((byte) 0);
-    }
-    byte[] res = new byte[bb.position()];
-    bb.position(0);
-    bb.get(res);
-    return res;
-  }
-
-  private byte[] generateDirectoryContent(DirList dir, List<DirList> allDirs, int filesStartLba) {
-    ByteBuffer bb = ByteBuffer.allocate(BinaryUtils.BUFFER_SIZE);
-    bb.order(ByteOrder.LITTLE_ENDIAN);
-
-    writeDirRecord(bb, dir, ".");
-    writeDirRecord(bb, dir.parent, "..");
-
-    // ISO 9660: Strict Alphabetical Order (Files and Dirs mixed)
-    // PS3 likely relies on this for binary search.
-    // Previous "Files First" attempt violated this for EBOOT.BIN (E) vs DOWNLOADED
-    // (D).
-
-    List<Object> allEntries = new ArrayList<>(dir.files);
-    for (DirList d : allDirs) {
-      if (d.parent == dir && d != dir && d != rootList)
-        allEntries.add(d);
-    }
-
-    allEntries.sort((o1, o2) -> {
-      String n1 = (o1 instanceof FileEntry) ? ((FileEntry) o1).name : ((DirList) o1).name;
-      String n2 = (o2 instanceof FileEntry) ? ((FileEntry) o2).name : ((DirList) o2).name;
-      return n1.toUpperCase(Locale.US).compareTo(n2.toUpperCase(Locale.US));
-    });
-
-    for (Object o : allEntries) {
-      if (o instanceof FileEntry) {
-        FileEntry f = (FileEntry) o;
-        writeFileRecord(bb, f, filesStartLba);
+  private static String primaryName(String name) {
+    StringBuilder identifier = new StringBuilder(name.length());
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c >= 0x20 && c <= 0x7e) {
+        identifier.append(Character.toUpperCase(c));
       } else {
-        DirList sub = (DirList) o;
-        writeDirRecord(bb, sub, sub.name);
+        identifier.append("_U").append(Integer.toHexString(c).toUpperCase(Locale.US)).append('_');
       }
     }
-
-    // Pad the directory content to the nearest sector boundary (2048 bytes)
-    // makeps3iso sets directory size to a multiple of 2048. PS3 likely expects
-    // this.
-    int size = bb.position();
-    int remainder = size % SECTOR_SIZE;
-    if (remainder != 0) {
-      int pad = SECTOR_SIZE - remainder;
-      for (int i = 0; i < pad; i++) {
-        bb.put((byte) 0);
-      }
-    }
-
-    byte[] res = new byte[bb.position()];
-    bb.position(0);
-    bb.get(res);
-    return res;
+    return identifier.toString();
   }
 
-  /**
-   * Recursive helper to populate allFiles in DFS order and assign LBAs.
-   */
-  private int scanFilesDFS(DirList dir, int currentSectorOffset, List<FileEntry> fileList,
-      java.util.Map<DirList, List<DirList>> childrenMap) {
-    // Process Files in THIS directory first (alphabetical order)
-    List<FileEntry> sortedFiles = new ArrayList<>(dir.files);
-
-    sortedFiles.sort(ENTRY_ORDER);
-
-    for (FileEntry file : sortedFiles) {
+  private static long scanFilesDFS(DirList dir, long currentSectorOffset, List<FileEntry> fileList,
+      Map<DirList, List<DirList>> childrenMap) throws IOException {
+    List<FileEntry> files = new ArrayList<>(dir.files);
+    files.sort(ENTRY_ORDER);
+    for (FileEntry file : files) {
       file.rlba = currentSectorOffset;
-      int sectors = (int) ((file.size + SECTOR_SIZE - 1) / SECTOR_SIZE);
-
-      currentSectorOffset += sectors;
-
+      currentSectorOffset += sectors(file.size);
+      if (currentSectorOffset > 0xffffffffL) throw new IOException("Virtual ISO exceeds the supported volume size");
       fileList.add(file);
-
       if (file.size > MULTIEXTENT_PART_SIZE) {
-        file.extentParts = (int) ((file.size + MULTIEXTENT_PART_SIZE - 1) / MULTIEXTENT_PART_SIZE);
+        file.extentParts = (int) ((file.size - 1) / MULTIEXTENT_PART_SIZE + 1);
       }
     }
 
-    // Then recurse into subdirectories (alphabetical order)
     List<DirList> children = childrenMap.get(dir);
     if (children != null) {
-      List<DirList> sortedChildren = new ArrayList<>(children);
-      sortedChildren.sort(DIRECTORY_ORDER);
-
-      for (DirList child : sortedChildren) {
+      children.sort(DIRECTORY_ORDER);
+      for (DirList child : children) {
         currentSectorOffset = scanFilesDFS(child, currentSectorOffset, fileList, childrenMap);
       }
     }
-
     return currentSectorOffset;
   }
 
-  private void writeDirRecord(ByteBuffer bb, DirList target, String name) {
-    // ISO 9660: '.' and '..' are 1 byte (0x00 and 0x01).
-    int nameLen = (name.equals(".") || name.equals("..")) ? 1 : name.length();
+  private static List<DirectoryLayout> layoutDirectories(DirList root,
+      Map<DirList, List<DirList>> childrenMap, boolean joliet) throws IOException {
+    DirectoryLayout rootLayout = new DirectoryLayout(root, null);
+    rootLayout.identifier = CURRENT_DIRECTORY;
+    rootLayout.number = 1;
+    List<DirectoryLayout> directories = new ArrayList<>();
+    directories.add(rootLayout);
 
-    // makeps3iso compatibility: +6 bytes overhead
-    int padOverhead = 6;
-    int recordLen = 33 + nameLen + padOverhead;
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
-
-    int pos = bb.position();
-    // Strict sector boundary check: if (current_offset + record_len > 2048)
-    if ((pos % SECTOR_SIZE) + recordLen > SECTOR_SIZE) {
-      int pad = (((pos / SECTOR_SIZE) + 1) * SECTOR_SIZE) - pos;
-      for (int i = 0; i < pad; i++)
-        bb.put((byte) 0);
-    }
-
-    bb.put((byte) recordLen);
-    bb.put((byte) 0);
-
-    int lba = target.lba;
-    putBothEndianInt(bb, lba);
-
-    int size = target.sizeBytes;
-    putBothEndianInt(bb, size);
-
-    putDate(bb);
-
-    bb.put((byte) 2);
-    bb.put((byte) 0);
-    bb.put((byte) 0);
-
-    putBothEndianShort(bb, (short) 1);
-
-    bb.put((byte) nameLen);
-
-    if (name.equals("."))
-      bb.put((byte) 0);
-    else if (name.equals(".."))
-      bb.put((byte) 1);
-    else
-      // Enforce US ASCII for consistency
-      bb.put(name.toUpperCase(java.util.Locale.US).getBytes(StandardCharsets.US_ASCII));
-
-    // Fill remaining bytes with 0 padding
-    int bytesWritten = 33 + nameLen;
-    while (bytesWritten < recordLen) {
-      bb.put((byte) 0);
-      bytesWritten++;
-    }
-  }
-
-  private void writeFileRecord(ByteBuffer bb, FileEntry f, int filesStartLba) {
-    // For multi-extent files (>4GB), we need to write multiple records
-    if (f.extentParts > 1) {
-      writeMultiExtentFileRecords(bb, f, filesStartLba);
-      return;
-    }
-
-    // Standard single-extent file record
-    String name = f.name;
-    // PS3 compatibility: makeps3iso logic.
-    int nameLen = name.length();
-    int nameLenWithSuffix = nameLen + 2; // +2 for ";1"
-
-    // makeps3iso compatibility: +6 bytes overhead
-    int padOverhead = 6;
-    int recordLen = 33 + nameLenWithSuffix + padOverhead;
-
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
-
-    int pos = bb.position();
-    // Strict sector boundary check
-    if ((pos % SECTOR_SIZE) + recordLen > SECTOR_SIZE) {
-      int pad = (((pos / SECTOR_SIZE) + 1) * SECTOR_SIZE) - pos;
-      for (int i = 0; i < pad; i++)
-        bb.put((byte) 0);
-    }
-
-    bb.put((byte) recordLen);
-    bb.put((byte) 0);
-
-    int lba = filesStartLba + f.rlba;
-
-    putBothEndianInt(bb, lba);
-
-    // Use int cast for size (works for files <= 4GB)
-    putBothEndianInt(bb, (int) f.size);
-
-    putDate(bb);
-
-    bb.put(ISO_FILE);
-    bb.put((byte) 0);
-    bb.put((byte) 0);
-    putBothEndianShort(bb, (short) 1);
-
-    // Length of File Identifier includes suffix
-    bb.put((byte) nameLenWithSuffix);
-    bb.put(name.toUpperCase(Locale.US).getBytes(StandardCharsets.US_ASCII));
-    bb.put((byte) ';');
-    bb.put((byte) '1');
-
-    // Fill remaining bytes with 0 padding
-    int bytesWritten = 33 + nameLenWithSuffix;
-    while (bytesWritten < recordLen) {
-      bb.put((byte) 0);
-      bytesWritten++;
-    }
-  }
-
-  /**
-   * Write multiple directory records for a multi-extent file (>4GB).
-   * Each extent is limited to MULTIEXTENT_PART_SIZE bytes.
-   */
-  private void writeMultiExtentFileRecords(ByteBuffer bb, FileEntry f, int filesStartLba) {
-    String name = f.name;
-    int nameLenWithSuffix = name.length() + 2;
-
-    // makeps3iso logic (+6 byte overhead)
-    int padOverhead = 6;
-    int recordLen = 33 + nameLenWithSuffix + padOverhead;
-
-    if (recordLen % 2 != 0) {
-      recordLen++;
-    }
-
-    int lba = filesStartLba + f.rlba;
-    long remainingSize = f.size;
-
-    for (int part = 0; part < f.extentParts; part++) {
-      long currentSize = Math.min(remainingSize, MULTIEXTENT_PART_SIZE);
-
-      // Alignment check (same as single record)
-      int pos = bb.position();
-      // Strict sector boundary check
-      if ((pos % SECTOR_SIZE) + recordLen > SECTOR_SIZE) {
-        int pad = (((pos / SECTOR_SIZE) + 1) * SECTOR_SIZE) - pos;
-        for (int i = 0; i < pad; i++)
-          bb.put((byte) 0);
+    for (int i = 0; i < directories.size(); i++) {
+      DirectoryLayout dir = directories.get(i);
+      for (FileEntry file : dir.source.files) dir.records.add(new DirectoryRecord(file, null));
+      List<DirList> children = childrenMap.get(dir.source);
+      if (children != null) {
+        for (DirList child : children) {
+          dir.records.add(new DirectoryRecord(null, new DirectoryLayout(child, dir)));
+        }
       }
 
-      bb.put((byte) recordLen);
-      bb.put((byte) 0);
-
-      putBothEndianInt(bb, lba);
-      putBothEndianInt(bb, (int) currentSize);
-      putDate(bb);
-
-      byte flags = ISO_FILE;
-      if (part < f.extentParts - 1) {
-        flags |= ISO_MULTIEXTENT;
+      assignIdentifiers(dir.records, joliet);
+      for (DirectoryRecord record : dir.records) {
+        if (record.directory != null) {
+          if (directories.size() == MAX_DIRECTORY_COUNT) {
+            throw new IOException("Too many directories for the ISO 9660 path table");
+          }
+          record.directory.number = directories.size() + 1;
+          directories.add(record.directory);
+        }
       }
+    }
+    return directories;
+  }
 
-      bb.put(flags);
-      bb.put((byte) 0);
-      bb.put((byte) 0);
-      putBothEndianShort(bb, (short) 1);
-
-      bb.put((byte) nameLenWithSuffix);
-      bb.put(name.toUpperCase(Locale.US).getBytes(StandardCharsets.US_ASCII));
-      bb.put((byte) ';');
-      bb.put((byte) '1');
-
-      // Fill remaining bytes with 0 padding
-      int bytesWritten = 33 + nameLenWithSuffix;
-      while (bytesWritten < recordLen) {
-        bb.put((byte) 0);
-        bytesWritten++;
+  private static void assignIdentifiers(List<DirectoryRecord> records, boolean joliet) {
+    records.sort(Comparator.comparing((DirectoryRecord record) -> record.name(joliet))
+        .thenComparing(record -> record.name(true)));
+    Set<String> used = new HashSet<>();
+    if (joliet) {
+      for (DirectoryRecord record : records) {
+        String name = record.name(true);
+        boolean directory = record.directory != null;
+        if (VirtualIsoJolietNames.canPreserve(name, directory) && !used.contains(name)) {
+          record.setIdentifier(VirtualIsoJolietNames.identifier(name, directory, used));
+        }
       }
-
-      lba += (int) ((currentSize + SECTOR_SIZE - 1) / SECTOR_SIZE);
-      remainingSize -= currentSize;
+      for (DirectoryRecord record : records) {
+        if (record.identifier == null) {
+          record.setIdentifier(VirtualIsoJolietNames.identifier(record.name(true), record.directory != null, used));
+        }
+      }
+      records.sort((left, right) -> compareIdentifiers(left.identifier, right.identifier));
+    } else {
+      // Reserve existing ASCII identifiers before assigning aliases to expanded or colliding names.
+      for (DirectoryRecord record : records) {
+        String identifier = record.name(false) + (record.file == null ? "" : ";1");
+        if (recordLength(identifier.length(), SYSTEM_USE_BYTES) <= MAX_DIRECTORY_RECORD_SIZE
+            && used.add(identifier)) {
+          record.setIdentifier(identifier.getBytes(StandardCharsets.US_ASCII));
+        }
+      }
+      int aliasNumber = 1;
+      for (DirectoryRecord record : records) {
+        if (record.identifier != null) continue;
+        String name = record.name(false);
+        String version = record.file == null ? "" : ";1";
+        int nameLimit = MAX_DIRECTORY_RECORD_SIZE - RECORD_HEADER_SIZE - SYSTEM_USE_BYTES - version.length();
+        String identifier;
+        do {
+          String suffix = "_" + aliasNumber++;
+          int prefixLength = Math.min(name.length(), nameLimit - suffix.length());
+          identifier = name.substring(0, prefixLength) + suffix + version;
+        } while (!used.add(identifier));
+        record.setIdentifier(identifier.getBytes(StandardCharsets.US_ASCII));
+      }
+      // Keep the primary tree's existing sort by basename for PS3 clients.
+      records.sort((left, right) -> compareIdentifiers(left.identifier, left.file == null ? 0 : 2,
+          right.identifier, right.file == null ? 0 : 2));
     }
   }
 
-  // Helpers
-  private void putBothEndianInt(ByteBuffer bb, int val) {
-    bb.order(ByteOrder.LITTLE_ENDIAN);
-    bb.putInt(val);
-    bb.order(ByteOrder.BIG_ENDIAN);
-    bb.putInt(val);
-    bb.order(ByteOrder.LITTLE_ENDIAN);
+  private static int compareIdentifiers(byte[] left, byte[] right) {
+    return compareIdentifiers(left, 0, right, 0);
   }
 
-  private void putBothEndianShort(ByteBuffer bb, short val) {
-    bb.order(ByteOrder.LITTLE_ENDIAN);
-    bb.putShort(val);
-    bb.order(ByteOrder.BIG_ENDIAN);
-    bb.putShort(val);
-    bb.order(ByteOrder.LITTLE_ENDIAN);
+  private static int compareIdentifiers(byte[] left, int leftVersionLength, byte[] right, int rightVersionLength) {
+    int leftLength = left.length - leftVersionLength;
+    int rightLength = right.length - rightVersionLength;
+    int length = Math.min(leftLength, rightLength);
+    for (int i = 0; i < length; i++) {
+      int difference = (left[i] & 0xff) - (right[i] & 0xff);
+      if (difference != 0) return difference;
+    }
+    return leftLength - rightLength;
   }
 
-  private void putDate(ByteBuffer bb) {
-    Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-    bb.put((byte) (c.get(Calendar.YEAR) - 1900));
-    bb.put((byte) (c.get(Calendar.MONTH) + 1));
-    bb.put((byte) c.get(Calendar.DAY_OF_MONTH));
-    bb.put((byte) c.get(Calendar.HOUR_OF_DAY));
-    bb.put((byte) c.get(Calendar.MINUTE));
-    bb.put((byte) c.get(Calendar.SECOND));
-    bb.put((byte) 0);
+  private static long sectors(long bytes) {
+    return bytes / SECTOR_SIZE + ((bytes % SECTOR_SIZE == 0) ? 0 : 1);
   }
 
-  private void writePVD(ByteBuffer bb, int pathTableSize, int ptL, int ptM, DirList root, int volumeSizeSectors) {
-    bb.position(32768);
-    bb.put((byte) 1);
-    bb.put("CD001".getBytes(StandardCharsets.US_ASCII));
-    bb.put((byte) 1);
-    bb.put((byte) 0);
-
-    pad(bb, 32);
-
-    byte[] volBytes = volumeName.getBytes(StandardCharsets.US_ASCII);
-    bb.put(volBytes, 0, Math.min(volBytes.length, 32));
-    pad(bb, 32 - Math.min(volBytes.length, 32));
-
-    pad(bb, 8);
-
-    putBothEndianInt(bb, volumeSizeSectors);
-
-    pad(bb, 32);
-
-    putBothEndianShort(bb, (short) 1);
-    putBothEndianShort(bb, (short) 1);
-
-    putBothEndianShort(bb, (short) SECTOR_SIZE);
-
-    putBothEndianInt(bb, pathTableSize);
-
-    bb.putInt(ptL);
-    bb.putInt(0);
-    bb.order(ByteOrder.BIG_ENDIAN);
-    bb.putInt(ptM);
-    bb.putInt(0);
-    bb.order(ByteOrder.LITTLE_ENDIAN);
-
-    ByteBuffer temp = ByteBuffer.allocate(256);
-    temp.order(ByteOrder.LITTLE_ENDIAN);
-    writeDirRecord(temp, root, ".");
-    byte[] rootRecord = new byte[temp.position()];
-    temp.position(0);
-    temp.get(rootRecord);
-    bb.put(rootRecord);
-
-    pad(bb, 2048 - bb.position() + 32768);
+  private static int pathTableSize(List<DirectoryLayout> directories) {
+    int size = 0;
+    for (DirectoryLayout dir : directories) {
+      int length = dir.identifier.length;
+      size += 8 + length + (length & 1);
+    }
+    return size;
   }
 
-  private void pad(ByteBuffer bb, int count) {
-    for (int i = 0; i < count; i++)
-      bb.put((byte) 0);
+  private void writePathTable(List<DirectoryLayout> directories, int lba, ByteOrder order) {
+    ByteBuffer table = fsBuf.duplicate().order(order);
+    table.position(lba * SECTOR_SIZE);
+    for (DirectoryLayout dir : directories) {
+      byte[] name = dir.identifier;
+      table.put((byte) name.length).put((byte) 0);
+      table.putInt(dir.lba).putShort((short) dir.parent.number);
+      table.put(name);
+      if ((name.length & 1) != 0) table.put((byte) 0);
+    }
+  }
+
+  private static int placeDirectories(List<DirectoryLayout> directories, int lba) throws IOException {
+    for (DirectoryLayout dir : directories) {
+      long size = 2L * recordLength(1, SYSTEM_USE_BYTES);
+      for (DirectoryRecord record : dir.records) {
+        int length = recordLength(record.identifier.length, SYSTEM_USE_BYTES);
+        int extents = record.extents();
+        for (int i = 0; i < extents; i++) size = recordOffset(size, length) + length;
+      }
+      long count = sectors(size);
+      if (lba + count > Integer.MAX_VALUE / SECTOR_SIZE) {
+        throw new IOException("Virtual ISO metadata exceeds the supported buffer size");
+      }
+      dir.lba = lba;
+      dir.size = (int) (count * SECTOR_SIZE);
+      lba += (int) count;
+    }
+    return lba;
+  }
+
+  private void writeDirectories(List<DirectoryLayout> directories, int filesStartLba, byte[] date) {
+    ByteBuffer buffer = fsBuf.duplicate();
+    for (DirectoryLayout dir : directories) {
+      buffer.position(dir.lba * SECTOR_SIZE);
+      writeDirectoryRecord(buffer, dir, CURRENT_DIRECTORY, date, SYSTEM_USE_BYTES);
+      writeDirectoryRecord(buffer, dir.parent, PARENT_DIRECTORY, date, SYSTEM_USE_BYTES);
+      for (DirectoryRecord record : dir.records) {
+        if (record.directory != null) {
+          writeDirectoryRecord(buffer, record.directory, record.identifier, date, SYSTEM_USE_BYTES);
+        } else {
+          writeFileRecords(buffer, record, filesStartLba, date);
+        }
+      }
+    }
+  }
+
+  private static void writeFileRecords(ByteBuffer buffer, DirectoryRecord record, int filesStartLba, byte[] date) {
+    FileEntry file = record.file;
+    long lba = filesStartLba + file.rlba;
+    long remaining = file.size;
+    for (int i = 0; i < file.extentParts; i++) {
+      boolean last = i == file.extentParts - 1;
+      long length = last ? remaining : MULTIEXTENT_PART_SIZE;
+      writeRecord(buffer, (int) lba, (int) length, last ? ISO_FILE : ISO_MULTIEXTENT,
+          record.identifier, date, SYSTEM_USE_BYTES);
+      lba += sectors(length);
+      remaining -= length;
+    }
+  }
+
+  private static byte[] rootRecord(DirectoryLayout dir, byte[] date) {
+    ByteBuffer buffer = ByteBuffer.allocate(recordLength(1, 0));
+    writeDirectoryRecord(buffer, dir, CURRENT_DIRECTORY, date, 0);
+    return buffer.array();
+  }
+
+  private static void writeDirectoryRecord(ByteBuffer buffer, DirectoryLayout dir, byte[] identifier,
+      byte[] date, int systemUseBytes) {
+    writeRecord(buffer, dir.lba, dir.size, ISO_DIRECTORY, identifier, date, systemUseBytes);
+  }
+
+  private static int recordLength(int nameLength, int systemUseBytes) {
+    int size = RECORD_HEADER_SIZE + nameLength + systemUseBytes;
+    return size + (size & 1);
+  }
+
+  private static long recordOffset(long position, int length) {
+    long inSector = position % SECTOR_SIZE;
+    return inSector + length > SECTOR_SIZE ? position + SECTOR_SIZE - inSector : position;
+  }
+
+  private static void writeRecord(ByteBuffer buffer, int lba, int size, byte flags, byte[] identifier,
+      byte[] date, int systemUseBytes) {
+    int length = recordLength(identifier.length, systemUseBytes);
+    int position = (int) recordOffset(buffer.position(), length);
+    buffer.position(position);
+    buffer.put((byte) length).put((byte) 0);
+    buffer.order(ByteOrder.LITTLE_ENDIAN).putInt(lba);
+    buffer.order(ByteOrder.BIG_ENDIAN).putInt(lba);
+    buffer.order(ByteOrder.LITTLE_ENDIAN).putInt(size);
+    buffer.order(ByteOrder.BIG_ENDIAN).putInt(size);
+    buffer.put(date).put(flags).putShort((short) 0);
+    buffer.putShort((short) 0x0100).putShort((short) 1);
+    buffer.put((byte) identifier.length).put(identifier);
+    buffer.position(position + length);
+  }
+
+  private static byte[] directoryDate() {
+    Calendar now = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+    return new byte[] {
+        (byte) (now.get(Calendar.YEAR) - 1900),
+        (byte) (now.get(Calendar.MONTH) + 1),
+        (byte) now.get(Calendar.DAY_OF_MONTH),
+        (byte) now.get(Calendar.HOUR_OF_DAY),
+        (byte) now.get(Calendar.MINUTE),
+        (byte) now.get(Calendar.SECOND),
+        0
+    };
   }
 
   /**
@@ -1034,7 +785,8 @@ public class VirtualIsoFile implements IFile {
   }
 
   @Override
-  public int read(byte[] buffer, int offset, int length, long position) throws IOException {
+  public synchronized int read(byte[] buffer, int offset, int length, long position) throws IOException {
+    if (fsBuf == null) throw new IOException("Virtual ISO is closed");
     long remaining = length;
     int r = 0;
     int bufOffset = offset;
@@ -1042,18 +794,15 @@ public class VirtualIsoFile implements IFile {
     if (position >= totalSize)
       return 0;
 
-    // 1. Read from metadata buffer (thread-safe)
+    // 1. Read from the metadata buffer.
     if (position < fsBufSize) {
       int toRead = (int) Math.min(fsBufSize - position, remaining);
       // Safety check
       if (position + toRead > fsBuf.capacity())
         toRead = fsBuf.capacity() - (int) position;
 
-      // Thread-safe read using synchronization
-      synchronized (fsBufLock) {
-        fsBuf.position((int) position);
-        fsBuf.get(buffer, bufOffset, toRead);
-      }
+      fsBuf.position((int) position);
+      fsBuf.get(buffer, bufOffset, toRead);
 
       remaining -= toRead;
       r += toRead;
@@ -1089,7 +838,7 @@ public class VirtualIsoFile implements IFile {
           readCount = readFromMultipartFile(f, offsetInFile, buffer, bufOffset, toRead);
         } else {
           // Single file - read directly using zero-copy
-          readCount = f.fileParts.get(0).read(buffer, bufOffset, toRead, offsetInFile);
+          readCount = readHandle(f.fileParts.get(0)).read(buffer, bufOffset, toRead, offsetInFile);
         }
 
         if (readCount > 0) {
@@ -1140,7 +889,7 @@ public class VirtualIsoFile implements IFile {
         int bytesToReadFromPart = (int) Math.min(partEndOffset - currentOffset, remainingToRead);
 
         // Direct zero-copy read
-        int readCount = part.read(buffer, currentBufOffset, bytesToReadFromPart, offsetInPart);
+        int readCount = readHandle(part).read(buffer, currentBufOffset, bytesToReadFromPart, offsetInPart);
 
         if (readCount > 0) {
           totalRead += readCount;
@@ -1158,26 +907,35 @@ public class VirtualIsoFile implements IFile {
     return totalRead;
   }
 
-  @Override
-  public void close() throws IOException {
-    synchronized (fsBufLock) {
-      fsBuf = null;
+  private IFile readHandle(IFile source) throws IOException {
+    IFile opened = openFiles.get(source);
+    if (opened != null) return opened;
+    if (openFiles.size() == OPEN_FILE_CACHE_SIZE) {
+      Iterator<IFile> handles = openFiles.values().iterator();
+      IFile oldest = handles.next();
+      handles.remove();
+      closeFile(oldest);
     }
+    opened = source.openReadHandle();
+    if (opened != source) openFiles.put(source, opened);
+    return opened;
+  }
 
-    // Close all nested file handles to prevent resource leaks
-    if (allFiles != null) {
-      for (FileEntry f : allFiles) {
-        if (f.fileParts != null) {
-          for (IFile part : f.fileParts) {
-            try {
-              part.close();
-            } catch (IOException e) {
-              // Log but continue closing other files
-            }
-          }
-        }
-      }
-      allFiles = null;
+  @Override
+  public synchronized void close() {
+    for (IFile opened : openFiles.values()) closeFile(opened);
+    openFiles.clear();
+    for (IFile source : sources) closeFile(source);
+    sources.clear();
+    fsBuf = null;
+    allFiles = null;
+  }
+
+  private static void closeFile(IFile file) {
+    try {
+      file.close();
+    } catch (IOException e) {
+      FileLogger.logWarning("Could not close virtual ISO source", e);
     }
   }
 

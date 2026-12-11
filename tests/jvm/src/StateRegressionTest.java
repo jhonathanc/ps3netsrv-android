@@ -78,6 +78,39 @@ public class StateRegressionTest {
       expect("filter "+type+" unlisted",method.invoke(task,"192.168.1.11"),type!=EListType.LIST_TYPE_ALLOWED);
     }
   }
+
+  static void ipv4Preferences() {
+    android.content.Context app = PS3NetSrvApp.getAppContext();
+    app.getSharedPreferences("IPS", 0).edit().putStringSet("settings",
+        new HashSet<>(Arrays.asList("192.168.001.010", "192.168.1", "1.2.3.256"))).apply();
+    expect("stored IPv4 addresses are canonicalized", SettingsService.getIps(),
+        Collections.singleton("192.168.1.10"));
+    SettingsService.setIps(new HashSet<>(Arrays.asList("10.0.0.002", "10.0.0.2", "1..2.3")));
+    expect("duplicate IPv4 addresses merge and incomplete addresses are rejected", SettingsService.getIps(),
+        Collections.singleton("10.0.0.2"));
+  }
+
+  static void filterModeMigration() {
+    android.content.Context app = PS3NetSrvApp.getAppContext();
+    app.clear();
+    expect("missing filter mode selects None", SettingsService.getListType(), com.jhonju.ps3netsrv.R.id.rbNone);
+    app.clear();
+    android.content.SharedPreferences mode = app.getSharedPreferences("LIST_TYPE", 0);
+    mode.edit().putInt("settings", 0x7f09013e).apply();
+    expect("legacy allow list migrates", SettingsService.getListType(), com.jhonju.ps3netsrv.R.id.rbAllowed);
+    expect("allow list is stored by name", mode.getString("filter_mode", ""), "allowed");
+    SettingsService.setListType(com.jhonju.ps3netsrv.R.id.rbBlocked);
+    expect("block list is stored by name", mode.getString("filter_mode", ""), "blocked");
+    expect("stable mode takes precedence over the old ID", SettingsService.getListType(),
+        com.jhonju.ps3netsrv.R.id.rbBlocked);
+  }
+
+  static void readOnlyDefaults() {
+    PS3NetSrvApp.getAppContext().clear();
+    expect("new installations are read-only", SettingsService.isReadOnly(), true);
+    SettingsService.setReadOnly(false);
+    expect("explicitly enabled writes are preserved", SettingsService.isReadOnly(), false);
+  }
   static void admissionControls() throws Exception {
     Field serverField=PS3NetSrvTask.class.getDeclaredField("serverSocket");serverField.setAccessible(true);
     for(int limit:new int[]{0,3}) {
@@ -106,6 +139,67 @@ public class StateRegressionTest {
   static PS3NetSrvTask newTask(int port, Thread.UncaughtExceptionHandler errors) {
     return new PS3NetSrvTask(port, Collections.emptyList(), 0, Collections.emptySet(),
         EListType.LIST_TYPE_NONE, errors, new android.content.ContentResolver(), new android.content.Context());
+  }
+
+  static void localAddressAdmission() throws Exception {
+    Field serverField = PS3NetSrvTask.class.getDeclaredField("serverSocket");
+    serverField.setAccessible(true);
+    java.util.concurrent.atomic.AtomicReference<InetAddress> checked =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    PS3NetSrvTask task = new PS3NetSrvTask(0, Collections.emptyList(), 0, Collections.emptySet(),
+        EListType.LIST_TYPE_NONE, (thread, error) -> {}, new android.content.ContentResolver(),
+        new android.content.Context(), address -> {
+          checked.set(address);
+          return false;
+        });
+    CountDownLatch listening = new CountDownLatch(1);
+    task.setOnStarted(listening::countDown);
+    Thread server = new Thread(task);
+    server.start();
+    try {
+      if (!listening.await(3, TimeUnit.SECONDS)) throw new AssertionError("listener did not start");
+      int port = ((ServerSocket) serverField.get(task)).getLocalPort();
+      try (Socket client = new Socket("127.0.0.1", port)) {
+        client.setSoTimeout(3000);
+        expect("unavailable local interface is rejected", client.getInputStream().read(), -1);
+        expect("incoming socket's local address is checked", checked.get().getHostAddress(), "127.0.0.1");
+        expect("rejected interface does not reserve a client slot", ContextHandler.getSimultaneousConnections(), 0);
+      }
+    } finally {
+      task.shutdown();
+      server.join(3000);
+    }
+  }
+
+  static void independentListenerLimits() throws Exception {
+    Field serverField = PS3NetSrvTask.class.getDeclaredField("serverSocket");
+    serverField.setAccessible(true);
+    List<PS3NetSrvTask> listeners = new ArrayList<>();
+    List<Thread> workers = new ArrayList<>();
+    List<Socket> clients = new ArrayList<>();
+    try {
+      for (int i = 0; i < 2; i++) {
+        PS3NetSrvTask task = new PS3NetSrvTask(0, Collections.emptyList(), 1, Collections.emptySet(),
+            EListType.LIST_TYPE_NONE, (thread, error) -> {}, new android.content.ContentResolver(),
+            new android.content.Context());
+        listeners.add(task);
+        CountDownLatch listening = new CountDownLatch(1);
+        task.setOnStarted(listening::countDown);
+        Thread worker = new Thread(task);
+        workers.add(worker);
+        worker.start();
+        if (!listening.await(3, TimeUnit.SECONDS)) throw new AssertionError("listener did not start");
+        clients.add(new Socket("127.0.0.1", ((ServerSocket) serverField.get(task)).getLocalPort()));
+        for (int attempt = 0; attempt < 500 && ContextHandler.getSimultaneousConnections() < clients.size();
+             attempt++) Thread.sleep(2);
+        expect("listener has its own client capacity", ContextHandler.getSimultaneousConnections(), clients.size());
+      }
+    } finally {
+      for (Socket client : clients) client.close();
+      for (PS3NetSrvTask listener : listeners) listener.shutdown();
+      for (Thread worker : workers) worker.join(3000);
+      for (int i = 0; i < 500 && ContextHandler.getSimultaneousConnections() != 0; i++) Thread.sleep(2);
+    }
   }
 
   static void serverLifecycle() throws Exception {
@@ -170,7 +264,7 @@ public class StateRegressionTest {
   }
 
   public static void main(String[]args) throws Exception {
-    migration();filtering();
-    race();admissionControls();serverLifecycle();
+    migration();filtering();ipv4Preferences();filterModeMigration();readOnlyDefaults();
+    race();admissionControls();localAddressAdmission();independentListenerLimits();serverLifecycle();
   }
 }

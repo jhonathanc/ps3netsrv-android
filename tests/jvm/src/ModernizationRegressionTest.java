@@ -9,6 +9,14 @@ import java.util.*;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.commands.GetDirSizeCommand;
 import com.jhonju.ps3netsrv.server.commands.IResult;
+import com.jhonju.ps3netsrv.server.commands.OpenDirCommand;
+import com.jhonju.ps3netsrv.server.commands.OpenFileCommand;
+import com.jhonju.ps3netsrv.server.commands.ReadCD2048Command;
+import com.jhonju.ps3netsrv.server.commands.ReadDirEntryCommand;
+import com.jhonju.ps3netsrv.server.commands.ReadDirEntryCommandV2;
+import com.jhonju.ps3netsrv.server.commands.ReadFileCommand;
+import com.jhonju.ps3netsrv.server.commands.ReadFileCriticalCommand;
+import com.jhonju.ps3netsrv.server.commands.StatFileCommand;
 import com.jhonju.ps3netsrv.server.io.*;
 
 public class ModernizationRegressionTest extends TestSupport {
@@ -44,19 +52,21 @@ public class ModernizationRegressionTest extends TestSupport {
         "STAT_FILE preserves 64-bit sizes and its 33-byte response");
 
     String name = "ação.iso";
+    short nameBytes = (short) name.getBytes(StandardCharsets.UTF_8).length;
     IResult entry = (IResult) construct("ReadDirEntryCommand$ReadDirEntryResult",
-        new Class<?>[]{long.class, short.class, boolean.class, String.class}, 7L, (short) name.length(), false, name);
-    check(Arrays.equals(entry.toByteArray(), expected(new long[]{7}, (short) name.length(), false, name)),
+        new Class<?>[]{long.class, boolean.class, String.class}, 7L, false, name);
+    check(Arrays.equals(entry.toByteArray(), expected(new long[]{7}, nameBytes, false, name)),
         "READ_DIR_ENTRY preserves the header and UTF-8 payload without extra padding");
     IResult entryV2 = (IResult) construct("ReadDirEntryCommandV2$ReadDirEntryResultV2",
-        new Class<?>[]{long.class, long.class, long.class, long.class, short.class, boolean.class, String.class},
-        7L, 10L, 20L, 30L, (short) name.length(), true, name);
-    check(Arrays.equals(entryV2.toByteArray(), expected(new long[]{7, 10, 20, 30}, (short) name.length(), true, name)),
+        new Class<?>[]{long.class, long.class, long.class, long.class, boolean.class, String.class},
+        7L, 10L, 20L, 30L, true, name);
+    check(Arrays.equals(entryV2.toByteArray(), expected(new long[]{7, 10, 20, 30}, nameBytes, true, name)),
         "READ_DIR_ENTRY_V2 preserves timestamps, directory flag and UTF-8 payload");
     IResult empty = (IResult) construct("ReadDirEntryCommand$ReadDirEntryResult", new Class<?>[0]);
     IResult emptyV2 = (IResult) construct("ReadDirEntryCommandV2$ReadDirEntryResultV2", new Class<?>[0]);
-    check(Arrays.equals(empty.toByteArray(), new byte[11]) && Arrays.equals(emptyV2.toByteArray(), new byte[35]),
-        "empty directory entry replies retain their original lengths");
+    check(Arrays.equals(empty.toByteArray(), expected(new long[]{-1}, (short) 0, false, null))
+        && Arrays.equals(emptyV2.toByteArray(), expected(new long[]{-1, 0, 0, 0}, (short) 0, false, null)),
+        "both directory entry versions mark end of directory with size -1");
 
     Object record = construct("ReadDirCommand$ReadDirEntry",
         new Class<?>[]{long.class, long.class, boolean.class, String.class}, 7L, 10L, false, name);
@@ -126,6 +136,24 @@ public class ModernizationRegressionTest extends TestSupport {
       }
       check(android.os.ParcelFileDescriptor.openCount == 0, "directory size releases SAF descriptors");
     }
+    Path split = directory(first, "split");
+    Files.write(split.resolve("game.iso.0"), new byte[6]);
+    Files.write(split.resolve("game.iso.1"), new byte[4]);
+    for (boolean saf : new boolean[]{false, true}) {
+      String root = (saf ? "content:" : "") + first;
+      MemorySocket splitSize = new MemorySocket("/split");
+      try (Context ctx = context(splitSize, root)) {
+        new GetDirSizeCommand(ctx, (short) 6).executeTask();
+        check(ByteBuffer.wrap(splitSize.output.toByteArray()).getLong() == 10,
+            "directory size counts each ISO part once, SAF=" + saf);
+      }
+      MemorySocket missingSize = new MemorySocket("/absent");
+      try (Context ctx = context(missingSize, root)) {
+        new GetDirSizeCommand(ctx, (short) 7).executeTask();
+        check(ByteBuffer.wrap(missingSize.output.toByteArray()).getLong() == -1,
+            "missing directory returns the error sentinel, SAF=" + saf);
+      }
+    }
     Files.write(first.resolve("shared.bin"), new byte[5]);
     Files.write(second.resolve("shared.bin"), new byte[3]);
     MemorySocket sizeSocket = new MemorySocket("/shared.bin");
@@ -162,11 +190,112 @@ public class ModernizationRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount==0,"metadata-backed payload closes its descriptor");
   }
 
+  static void independentReadAndDirectoryState(Path base) throws Exception {
+    Files.write(base.resolve("opened.iso"), new byte[]{42});
+    Files.write(base.resolve("info.iso"), new byte[]{7});
+    MemorySocket socket = new MemorySocket("/opened.iso/info.iso/");
+    try (Context ctx = context(socket, base.toString())) {
+      new OpenFileCommand(ctx, (short) 11).executeTask();
+      new StatFileCommand(ctx, (short) 9).executeTask();
+      new OpenDirCommand(ctx, (short) 1).executeTask();
+      socket.output.reset();
+      new ReadFileCriticalCommand(ctx, 1, 0).executeTask();
+      check(Arrays.equals(socket.output.toByteArray(), new byte[]{42}),
+          "STAT_FILE and OPEN_DIR preserve the opened file");
+      check(ctx.getDirectories().iterator().next().isDirectory(),
+          "file reads preserve the opened directory");
+    }
+  }
+
+  static void directoryEntryIteration(Path base) throws Exception {
+    Path first = directory(base, "entry-first"), second = directory(base, "entry-second");
+    String prioritized = "ação.iso";
+    Files.write(first.resolve(prioritized), new byte[5]);
+    Files.write(second.resolve(prioritized), new byte[6]);
+    Files.write(second.resolve("other.iso"), new byte[7]);
+
+    MemorySocket socket = new MemorySocket("/");
+    try (Context ctx = context(socket, first.toString(), second.toString())) {
+      new OpenDirCommand(ctx, (short) 1).executeTask();
+      socket.output.reset();
+      new ReadDirEntryCommand(ctx).executeTask();
+      byte[] firstReply = socket.output.toByteArray();
+      check(Arrays.equals(firstReply, expected(new long[]{5},
+          (short) prioritized.getBytes(StandardCharsets.UTF_8).length, false, prioritized)),
+          "first directory entry reports the file size and UTF-8 byte length");
+      socket.output.reset();
+      new ReadDirEntryCommandV2(ctx).executeTask();
+      byte[] secondReply = socket.output.toByteArray();
+      check(ByteBuffer.wrap(secondReply).getLong() == 7
+          && new String(secondReply, 35, secondReply.length - 35, StandardCharsets.UTF_8).equals("other.iso"),
+          "both entry commands advance one shared cursor and skip lower-priority duplicates");
+      socket.output.reset();
+      new ReadDirEntryCommand(ctx).executeTask();
+      check(ByteBuffer.wrap(socket.output.toByteArray()).getLong() == -1 && ctx.getDirectories() == null,
+          "the last directory entry is followed by an end marker and resource cleanup");
+    }
+  }
+
+  static void redumpKeyParsing() throws Exception {
+    class KeyInput extends ByteArrayInputStream {
+      byte[] workBuffer;
+
+      KeyInput(byte[] data) { super(data); }
+
+      @Override
+      public synchronized int read(byte[] output, int offset, int length) {
+        workBuffer = output;
+        return super.read(output, offset, Math.min(3, length));
+      }
+
+      boolean cleared() {
+        return Arrays.equals(workBuffer, new byte[workBuffer.length]);
+      }
+    }
+
+    byte[] expected = {0x01, 0x23, 0x45, 0x67, (byte) 0x89, (byte) 0xab, (byte) 0xcd, (byte) 0xef,
+        (byte) 0xfe, (byte) 0xdc, (byte) 0xba, (byte) 0x98, 0x76, 0x54, 0x32, 0x10};
+    KeyInput raw = new KeyInput(expected);
+    KeyInput hex = new KeyInput(" \t0123456789aBCDefFEDCba9876543210\r\n".getBytes(StandardCharsets.US_ASCII));
+    check(Arrays.equals(expected, EncryptionKeyHelper.parseKeyFromStream(raw)) && raw.cleared(),
+        "Redump accepts fragmented raw keys and clears the parser buffer");
+    check(Arrays.equals(expected, EncryptionKeyHelper.parseKeyFromStream(hex)) && hex.cleared(),
+        "Redump accepts trimmed mixed-case hex keys and clears the parser buffer");
+
+    KeyInput invalid = new KeyInput("0123456789abcdeffedcba987654321g".getBytes(StandardCharsets.US_ASCII));
+    fails(IOException.class, () -> EncryptionKeyHelper.parseKeyFromStream(invalid), "Redump rejects invalid hex");
+    check(invalid.cleared(), "Redump clears the parser buffer on invalid hex");
+  }
+
+  static void lazyReadBuffer(Path base) throws Exception {
+    Path path = base.resolve("buffer.bin");
+    Files.write(path, new byte[]{42});
+    MemorySocket socket = new MemorySocket("");
+    try (Context ctx = context(socket)) {
+      ctx.setFile(Collections.singleton(new FileCustom(path.toFile())));
+      check(field(ctx, "outputBuffer") == null, "opening a connection and file leaves the read buffer unallocated");
+      new ReadFileCommand(ctx, 0, 0).executeTask();
+      new ReadFileCriticalCommand(ctx, 0, 0).executeTask();
+      new ReadCD2048Command(ctx, 0, 0).executeTask();
+      check(field(ctx, "outputBuffer") == null && Arrays.equals(socket.output.toByteArray(), new byte[4]),
+          "empty reads preserve their replies without allocating the read buffer");
+      new ReadFileCommand(ctx, 1, 0).executeTask();
+      Object buffer = field(ctx, "outputBuffer");
+      new ReadFileCriticalCommand(ctx, 1, 0).executeTask();
+      check(buffer != null && buffer == field(ctx, "outputBuffer"),
+          "normal and critical reads reuse the same lazily allocated buffer");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     Path base = Files.createTempDirectory(Paths.get(args[0]), "modernization-");
     wireFormats();
     sfoOwnership(base);
     directorySizesAndPaths(base);
     metadataBackedPayloadRead(base);
+    independentReadAndDirectoryState(base);
+    directoryEntryIteration(base);
+    redumpKeyParsing();
+    lazyReadBuffer(base);
   }
 }

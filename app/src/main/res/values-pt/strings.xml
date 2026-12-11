@@ -8,9 +8,10 @@
     <string name="hello_second_fragment">Olá, segundo fragmento. Argumento: %1$s</string>
     <string name="port">Porta:</string>
     <string name="folder">Pasta:</string>
-    <string name="negativePortValue">A porta deve ser maior do que 1024.</string>
+    <string name="negativePortValue">A porta deve estar entre 1024 e 65535.</string>
     <string name="invalidPortValue">Porta inválida</string>
     <string name="invalidFolder">Pasta inválida</string>
+    <string name="shared_folder_unavailable">%1$s\nPasta compartilhada indisponível</string>
     <string name="saveSuccess">As configurações foram salvas</string>
     <string name="save">Salvar</string>
     <string name="title_activity_settings">Configurações</string>
@@ -24,6 +25,7 @@
     <string name="rbAllowed">Permitidos</string>
     <string name="rbBlocked">Bloqueados</string>
     <string name="ipAddress">Endereço IP:</string>
+    <string name="invalid_ip_address">Informe um endereço IPv4 completo.</string>
     <string name="add">Adicionar</string>
     <string name="ipRemoved">"IP removido: "</string>
     <string name="folderRemoved">"Pasta removida: "</string>
@@ -70,7 +72,6 @@
     <string name="error_file_not_writable">O arquivo não é gravável ou não existe</string>
     <string name="notification_channel_name">Serviço em segundo plano do PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv está em execução em segundo plano</string>
-    <string name="language_changed_dialog_message">Idioma alterado. O aplicativo precisa ser reiniciado para aplicar as alterações. O servidor será reiniciado.</string>
     <string name="server_restart_prompt">O servidor está em execução. Reiniciar para aplicar as alterações?</string>
     <string name="error_blocked_connection">Conexão recusada: %s</string>
     <string name="error_connection_limit_reached">Limite de conexões atingido</string>

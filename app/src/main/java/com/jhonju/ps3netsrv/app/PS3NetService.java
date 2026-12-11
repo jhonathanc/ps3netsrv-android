@@ -23,6 +23,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.app.utils.LocaleHelper;
+import com.jhonju.ps3netsrv.app.utils.NetworkUtils;
 import com.jhonju.ps3netsrv.server.PS3NetSrvTask;
 import com.jhonju.ps3netsrv.server.enums.EListType;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -44,7 +45,6 @@ public class PS3NetService extends Service {
   private PS3NetSrvTask task;
   private PowerManager.WakeLock wakeLock;
   private WifiManager.WifiLock wifiLock;
-  private ServerNetworkMonitor networkMonitor;
 
   private final Thread.UncaughtExceptionHandler exceptionHandler = (thread, throwable) -> {
     FileLogger.logError("Server error", throwable);
@@ -92,9 +92,17 @@ public class PS3NetService extends Service {
         new Intent(context, PS3NetService.class).setAction(ACTION_RESTART));
   }
 
+  static void configureDiagnostics(Context context) {
+    // Dalvik verifies the Application class before loading its secondary DEX files.
+    Context app = context.getApplicationContext();
+    FileLogger.initialize(() -> app.getDir("diagnostics", Context.MODE_PRIVATE),
+        SettingsService::isLogCommands, SettingsService::isLogErrors);
+  }
+
   @Override
   public void onCreate() {
     super.onCreate();
+    configureDiagnostics(this);
     executorService = Executors.newSingleThreadExecutor();
   }
 
@@ -112,7 +120,6 @@ public class PS3NetService extends Service {
       // Repeated starts must not queue a second listener on the same port.
       if (task == null) {
         acquireWakeLocks();
-        setupNetworkMonitoring();
         startTask();
       }
       // A null intent after process death rebuilds the server from saved settings.
@@ -161,6 +168,8 @@ public class PS3NetService extends Service {
       wakeLock.setReferenceCounted(false);
       wakeLock.acquire();
     }
+    // Android 14 replaces the high-performance lock with a screen-on-only mode.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     if (wifiLock == null && wm != null) {
       wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TAG + ":WifiLock");
@@ -174,19 +183,6 @@ public class PS3NetService extends Service {
     wifiLock = null;
     if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
     wakeLock = null;
-  }
-
-  private void setupNetworkMonitoring() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && networkMonitor == null) {
-      networkMonitor = new ServerNetworkMonitor(this, mainHandler);
-    }
-  }
-
-  private void stopNetworkMonitoring() {
-    if (networkMonitor != null) {
-      networkMonitor.stop();
-      networkMonitor = null;
-    }
   }
 
   private void stopTask() {
@@ -204,7 +200,8 @@ public class PS3NetService extends Service {
         : idListType == R.id.rbAllowed ? EListType.LIST_TYPE_ALLOWED : EListType.LIST_TYPE_BLOCKED;
     PS3NetSrvTask next = new PS3NetSrvTask(configuration.port, configuration.folders,
         SettingsService.getMaxConnections(), SettingsService.getIps(), listType, exceptionHandler,
-        getContentResolver(), getApplicationContext());
+        getContentResolver(), PS3NetSrvApp.getAppContext(), address -> address.isLoopbackAddress()
+            || NetworkUtils.getLocalAddresses(this).contains(address));
     task = next;
     next.setOnStarted(() -> mainHandler.post(() -> {
       if (task == next && state.getValue().status == ServerState.Status.STARTING) {
@@ -213,6 +210,7 @@ public class PS3NetService extends Service {
     }));
     executorService.execute(() -> {
       try {
+        FileLogger.migrateLegacyLogs(getExternalFilesDir(null), getFilesDir());
         next.run();
       } catch (RuntimeException e) {
         exceptionHandler.uncaughtException(null, e);
@@ -230,7 +228,6 @@ public class PS3NetService extends Service {
   private void finishServer() {
     try {
       stopTask();
-      stopNetworkMonitoring();
     } finally {
       releaseWakeLocks();
       stopForeground(true);

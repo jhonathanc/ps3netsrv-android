@@ -4,121 +4,74 @@ import android.os.Build;
 
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
-import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
+import com.jhonju.ps3netsrv.server.io.chd.ChdFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Set;
+import java.nio.file.attribute.BasicFileAttributes;
 
-public class ReadDirEntryCommandV2 extends AbstractCommand {
-
+public class ReadDirEntryCommandV2 extends ReadDirEntryCommand {
   private static final int HEADER_LENGTH = 35;
-  private static final short MAX_FILE_NAME_LENGTH = 255;
-  private static final short EMPTY_FILE_NAME_LENGTH = 0;
 
   public ReadDirEntryCommandV2(Context ctx) {
     super(ctx);
   }
 
   private static class ReadDirEntryResultV2 implements IResult {
-    private final long aFileSize;
-    private final long bModifiedTime;
-    private final long cCreationTime;
-    private final long dAccessedTime;
-    private final short eFileNameLength;
-    private final boolean fIsDirectory;
-    private final String gFileName;
+    private final long size;
+    private final long modifiedTime;
+    private final long creationTime;
+    private final long accessedTime;
+    private final boolean directory;
+    private final byte[] name;
 
-    public ReadDirEntryResultV2() {
-      this.aFileSize = EMPTY_SIZE;
-      this.bModifiedTime = 0L;
-      this.cCreationTime = 0L;
-      this.dAccessedTime = 0L;
-      this.eFileNameLength = EMPTY_FILE_NAME_LENGTH;
-      this.fIsDirectory = false;
-      this.gFileName = null;
+    ReadDirEntryResultV2() {
+      this(ERROR_CODE, 0L, 0L, 0L, false, "");
     }
 
-    public ReadDirEntryResultV2(long aFileSize, long bModifiedTime, long cCreationTime, long dAccessedTime,
-        short eFileNameLength, boolean fIsDirectory, String gFileName) {
-      this.aFileSize = aFileSize;
-      this.bModifiedTime = bModifiedTime;
-      this.cCreationTime = cCreationTime;
-      this.dAccessedTime = dAccessedTime;
-      this.eFileNameLength = eFileNameLength;
-      this.fIsDirectory = fIsDirectory;
-      this.gFileName = gFileName;
+    ReadDirEntryResultV2(long size, long modifiedTime, long creationTime, long accessedTime,
+        boolean directory, String name) {
+      this.size = size;
+      this.modifiedTime = modifiedTime;
+      this.creationTime = creationTime;
+      this.accessedTime = accessedTime;
+      this.directory = directory;
+      this.name = name.getBytes(StandardCharsets.UTF_8);
     }
 
-    public byte[] toByteArray() throws IOException {
-      byte[] name = gFileName != null ? gFileName.getBytes(StandardCharsets.UTF_8) : new byte[0];
+    @Override
+    public byte[] toByteArray() {
       return ByteBuffer.allocate(HEADER_LENGTH + name.length)
-          .putLong(aFileSize).putLong(bModifiedTime).putLong(cCreationTime).putLong(dAccessedTime)
-          .putShort(eFileNameLength).put((byte) (fIsDirectory ? 1 : 0)).put(name).array();
+          .putLong(size).putLong(modifiedTime).putLong(creationTime).putLong(accessedTime)
+          .putShort((short) name.length).put((byte) (directory ? 1 : 0)).put(name).array();
     }
   }
 
   @Override
-  public void executeTask() throws IOException, PS3NetSrvException {
-    Set<IFile> directories = ctx.getFile();
-    if (directories != null) {
-      for (IFile file : directories) {
-        if (file == null || !file.isDirectory()) {
-          send(new ReadDirEntryResultV2());
-          return;
-        }
+  protected IResult resultFor(IFile entry) {
+    if (entry == null) return new ReadDirEntryResultV2();
 
-        IFile fileAux = null;
-        String[] fileList = file.list();
-        if (fileList != null) {
-          for (String fileName : fileList) {
-            fileAux = file.findFile(fileName);
-            if (fileName.length() <= MAX_FILE_NAME_LENGTH) {
-              break;
-            }
-          }
-        }
-        if (fileAux == null) {
-          ctx.setFile(null);
-          send(new ReadDirEntryResultV2());
-          return;
-        }
-
-        // Get file attributes
-        long[] fileTimes = { 0, 0 };
-        long modifiedTime = fileAux.lastModified() / MILLISECONDS_IN_SECOND;
-
-        try {
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (fileAux instanceof FileCustom) {
-              Path path = ((FileCustom) fileAux).getRealFile().toPath();
-              BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
-              fileTimes[0] = attrs.creationTime().toMillis() / MILLISECONDS_IN_SECOND;
-              fileTimes[1] = attrs.lastAccessTime().toMillis() / MILLISECONDS_IN_SECOND;
-              modifiedTime = attrs.lastModifiedTime().toMillis() / MILLISECONDS_IN_SECOND;
-            }
-          }
-        } catch (Exception e) {
-          FileLogger.logError(e);
-        }
-
-        if (fileTimes[0] == 0) fileTimes[0] = modifiedTime;
-        if (fileTimes[1] == 0) fileTimes[1] = modifiedTime;
-
-        send(new ReadDirEntryResultV2(
-            fileAux.isDirectory() ? EMPTY_SIZE : file.length(), modifiedTime, fileTimes[0], fileTimes[1],
-            (short) (fileAux.getName() != null ? fileAux.getName().length() : 0), fileAux.isDirectory(),
-            fileAux.getName()));
-        return;
+    long modified = entry.lastModified() / MILLISECONDS_IN_SECOND;
+    long created = 0;
+    long accessed = 0;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && entry instanceof FileCustom) {
+      try {
+        BasicFileAttributes attrs = Files.readAttributes(((FileCustom) entry).getRealFile().toPath(),
+            BasicFileAttributes.class);
+        modified = attrs.lastModifiedTime().toMillis() / MILLISECONDS_IN_SECOND;
+        created = attrs.creationTime().toMillis() / MILLISECONDS_IN_SECOND;
+        accessed = attrs.lastAccessTime().toMillis() / MILLISECONDS_IN_SECOND;
+      } catch (IOException | SecurityException e) {
+        FileLogger.logError(e);
       }
     }
-    ctx.setFile(null);
-    send(new ReadDirEntryResultV2());
+
+    boolean directory = entry.isDirectory();
+    return new ReadDirEntryResultV2(directory ? EMPTY_SIZE : ChdFile.listedLength(entry), modified,
+        created != 0 ? created : modified, accessed != 0 ? accessed : modified, directory, entry.getName());
   }
 }

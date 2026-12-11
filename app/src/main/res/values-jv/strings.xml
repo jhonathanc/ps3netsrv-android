@@ -6,9 +6,10 @@
     <string name="hello_second_fragment">Halo, fragmen kapindho. Argumen: %1$s</string>
     <string name="port">Port:</string>
     <string name="folder">Folder:</string>
-    <string name="negativePortValue">Port kudu luwih saka 1024.</string>
+    <string name="negativePortValue">Port kudu ana ing antarane 1024 lan 65535.</string>
     <string name="invalidPortValue">Port ora sah</string>
     <string name="invalidFolder">Folder ora sah</string>
+    <string name="shared_folder_unavailable">%1$s\nFolder sing dienggo bareng ora kasedhiya</string>
     <string name="saveSuccess">Setelan wis disimpen</string>
     <string name="save">Simpen</string>
     <string name="title_activity_settings">Setelan</string>
@@ -22,6 +23,7 @@
     <string name="rbAllowed">Diidini</string>
     <string name="rbBlocked">Diblokir</string>
     <string name="ipAddress">Alamat IP:</string>
+    <string name="invalid_ip_address">Lebokna alamat IPv4 sing lengkap.</string>
     <string name="add">Tambah</string>
     <string name="ipRemoved">"IP sing dibusak: "</string>
     <string name="folderRemoved">"Folder sing dibusak: "</string>
@@ -68,7 +70,6 @@
     <string name="error_file_not_writable">Berkas ora bisa ditulisi utawa ora ana</string>
     <string name="notification_channel_name">Layanan latar mburi PS3NetSrv</string>
     <string name="notification_title">PS3NetSrv mlaku ing latar mburi</string>
-    <string name="language_changed_dialog_message">Basa wis diganti. Aplikasi kudu diwiwiti maneh kanggo ngetrapake owah-owahan. Server bakal diwiwiti maneh.</string>
     <string name="server_restart_prompt">Server lagi mlaku. Wiwiti maneh kanggo ngetrapake owah-owahan?</string>
     <string name="error_blocked_connection">Sambungan ditolak: %s</string>
     <string name="error_connection_limit_reached">Wates sambungan wis kagayuh</string>

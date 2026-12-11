@@ -113,16 +113,85 @@ public class BinaryUtils {
     return ByteBuffer.wrap(value).order(ByteOrder.BIG_ENDIAN).getInt();
   }
 
-  public static PS3RegionInfo[] getRegionInfos(byte[] sec0sec1) {
-    int regionCount = BinaryUtils.BytesBEToInt(Arrays.copyOf(sec0sec1, 4)) * 2 - 1;
+  public static PS3RegionInfo[] getRegionInfos(byte[] sec0sec1) throws IOException {
+    if (sec0sec1 == null || sec0sec1.length < 16) {
+      throw new IOException("Missing PS3 ISO region table");
+    }
+    ByteBuffer header = ByteBuffer.wrap(sec0sec1).order(ByteOrder.BIG_ENDIAN);
+    long count = 2L * header.getInt(0) - 1;
+    if (count < 1 || count > (sec0sec1.length - 12) / INT_CAPACITY) {
+      throw new IOException("Invalid PS3 ISO region count");
+    }
+    int regionCount = (int) count;
     PS3RegionInfo[] regionInfos = new PS3RegionInfo[regionCount];
+    long firstSector = 0;
     for (int i = 0; i < regionCount; ++i) {
       int offset = 12 + (i * INT_CAPACITY);
-      long lastAddr = (BinaryUtils.BytesBEToInt(Arrays.copyOfRange(sec0sec1, offset, offset + INT_CAPACITY))
-          - (i % 2 == 1 ? 1L : 0L)) * SECTOR_SIZE + SECTOR_SIZE - 1L;
-      regionInfos[i] = new PS3RegionInfo(i % 2 == 1, i == 0 ? 0L : regionInfos[i - 1].getLastAddress() + 1L, lastAddr);
+      boolean encrypted = (i & 1) != 0;
+      long lastSector = (header.getInt(offset) & 0xffffffffL) - (encrypted ? 1 : 0);
+      if (lastSector < firstSector) throw new IOException("Unordered PS3 ISO regions");
+      regionInfos[i] = new PS3RegionInfo(encrypted, firstSector * SECTOR_SIZE,
+          (lastSector + 1) * SECTOR_SIZE - 1);
+      firstSector = lastSector + 1;
     }
     return regionInfos;
+  }
+
+  @FunctionalInterface
+  public interface PositionedRead {
+    int read(byte[] buffer, int offset, int length, long position) throws IOException;
+  }
+
+  public static int readEncryptedIso(PositionedRead source, long fileSize, SecretKeySpec key,
+      byte[] iv, PS3RegionInfo[] regions, byte[] target, int offset, int length, long position)
+      throws IOException {
+    if (position < 0) throw new IOException("Negative ISO read position");
+    if (length == 0) return 0;
+    if (position >= fileSize) return -1;
+
+    int available = (int) Math.min(length, fileSize - position);
+    int remaining = available;
+    int nextRegion = 0;
+    byte[] sector = null;
+    while (remaining > 0) {
+      while (nextRegion < regions.length && position > regions[nextRegion].getLastAddress()) {
+        nextRegion++;
+      }
+      PS3RegionInfo region = nextRegion < regions.length ? regions[nextRegion] : null;
+      int count = region == null ? remaining
+          : (int) Math.min(remaining, region.getLastAddress() - position + 1L);
+      if (region == null || !region.isEncrypted()) {
+        readFully(source, target, offset, count, position);
+      } else {
+        int inSector = (int) (position % SECTOR_SIZE);
+        if (inSector != 0 || count < SECTOR_SIZE) {
+          if (sector == null) sector = new byte[SECTOR_SIZE];
+          readFully(source, sector, 0, SECTOR_SIZE, position - inSector);
+          decryptData(key, iv, sector, 0, 1, position / SECTOR_SIZE);
+          count = Math.min(count, SECTOR_SIZE - inSector);
+          System.arraycopy(sector, inSector, target, offset, count);
+        } else {
+          count -= count % SECTOR_SIZE;
+          readFully(source, target, offset, count, position);
+          decryptData(key, iv, target, offset, count / SECTOR_SIZE, position / SECTOR_SIZE);
+        }
+      }
+      remaining -= count;
+      offset += count;
+      position += count;
+    }
+    return available;
+  }
+
+  private static void readFully(PositionedRead source, byte[] target, int offset, int length,
+      long position) throws IOException {
+    while (length > 0) {
+      int count = source.read(target, offset, length, position);
+      if (count <= 0) throw new EOFException("Incomplete ISO sector data");
+      length -= count;
+      offset += count;
+      position += count;
+    }
   }
 
   public static void decryptData(SecretKeySpec key, byte[] iv, byte[] data, int dataOffset, int sectorCount,
@@ -212,17 +281,13 @@ public class BinaryUtils {
       return null;
     }
 
-    // Extract D1 from offset 0xF80
-    byte[] d1 = new byte[ENCRYPTION_KEY_SIZE];
-    System.arraycopy(sec0sec1, _3K3Y_KEY_OFFSET, d1, 0, ENCRYPTION_KEY_SIZE);
-
     // Convert D1 to decryption key using AES encryption with the magic key/IV
     try {
       Cipher cipher = Cipher.getInstance("AES/CBC/NoPadding");
       SecretKeySpec keySpec = new SecretKeySpec(_3K3Y_D1_KEY, "AES");
       IvParameterSpec ivSpec = new IvParameterSpec(_3K3Y_D1_IV);
       cipher.init(Cipher.ENCRYPT_MODE, keySpec, ivSpec);
-      return cipher.doFinal(d1);
+      return cipher.doFinal(sec0sec1, _3K3Y_KEY_OFFSET, ENCRYPTION_KEY_SIZE);
     } catch (Exception e) {
       throw new IOException("Failed to convert D1 to key", e);
     }

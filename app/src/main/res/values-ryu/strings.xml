@@ -9,9 +9,10 @@
 
     <string name="port">ポート：</string>
     <string name="folder">フォルダー：</string>
-    <string name="negativePortValue">ポートー1024以上でぃなきりばなやびらん。</string>
+    <string name="negativePortValue">ポートー1024以上、65535以下でぃなきりばなやびらん。</string>
     <string name="invalidPortValue">無効やるポート</string>
     <string name="invalidFolder">無効やるフォルダー</string>
+    <string name="shared_folder_unavailable">%1$s\n共有フォルダー使ーらりやびらん</string>
     <string name="saveSuccess">設定ぬたぶらりやびたん</string>
     <string name="save">保存</string>
     <string name="title_activity_settings">設定</string>
@@ -25,6 +26,7 @@
     <string name="rbAllowed">許可さったん</string>
     <string name="rbBlocked">ブロックさったん</string>
     <string name="ipAddress">IPアドレス：</string>
+    <string name="invalid_ip_address">IPv4アドレスをすびてぃ入力しみそーり。</string>
     <string name="add">追加</string>
     <string name="ipRemoved">削除さったるIP： </string>
     <string name="folderRemoved">"削除さったるフォルダー： "</string>
@@ -71,7 +73,6 @@
     <string name="error_file_not_writable">ファイルんかい書き込みゆーさびらんあらんでぃ存在さびらん</string>
     <string name="notification_channel_name">PS3NetSrv バックグラウンドサービス</string>
     <string name="notification_title">PS3NetSrv やバックグラウンドっし実行中やいびーん</string>
-    <string name="language_changed_dialog_message">言語ぬ変更さびたん。変更ぬ適用んかいやアプリぬ再起動ぬいりゆーぬあいびーん。サーバーや再起動さりやびーん。</string>
     <string name="server_restart_prompt">サーバーや実行中やいびーん。変更ぬ適用んかい再起動さびーんな？</string>
     <string name="error_blocked_connection">接続ぬ拒否さりやびたん：%s</string>
     <string name="error_connection_limit_reached">接続数ぬ上限んかい達さびたん</string>

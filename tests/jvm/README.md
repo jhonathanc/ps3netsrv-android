@@ -21,14 +21,24 @@ root priority and traversal, multipart ISO reads, virtual ISO payloads, aligned
 Redump decryption, settings migration, IP filters, and concurrent admission
 (100 rounds of 32 clients with limit 1, plus unlimited and limit 3).
 
-A real TCP session opens a file, pauses beyond an accelerated idle deadline,
-then verifies exact critical-read bytes and cleanup after disconnect. Mounted
-connections must remain usable while idle; stopping the server still closes them.
+Real TCP sessions check the shared receive deadline for partial headers, paths,
+and uploads, as well as connection cleanup after unsupported commands. A separate
+test leaves a disc mounted beyond the same shortened request deadline and then
+verifies exact critical-read bytes. Mounted connections can remain idle between
+commands and close when the server stops.
 
 Virtual directory mounts exercise the actual OPEN_FILE and critical-read commands
-with `/***DVD***/PKG` and `/***PS3***/GAMES/...`, including SAF roots, ISO9660
-descriptors, package payloads, explicit DVD/PS3 selection, trailing NUL paths and
-failure replies for invalid sources. Plain GAMES paths retain automatic detection.
+with `/***DVD***/PKG` and `/***PS3***/GAMES/...`, including SAF roots, ISO 9660
+and Joliet descriptors, package payloads, explicit DVD/PS3 selection, trailing NUL
+paths and failure replies for invalid sources. Plain GAMES paths retain automatic
+detection. Joliet checks cover Unicode names, path tables, unique aliases for
+long names and metadata reuse from the SAF scan.
+
+CHD coverage exercises decoded NETISO sizes and reads, CD sector extraction, CUE
+generation, shared-root priority for CUE files, and error responses for unsupported
+codecs and corrupt maps. The Android
+`ChdCompatibilityTest` compares decoded images against hashes of the original
+synthetic discs for every supported codec.
 
 These tests do not replace an Android APK build, Android lint, or device testing.
 Changing the stub SDK level exercises guarded branches, not the Android runtime.

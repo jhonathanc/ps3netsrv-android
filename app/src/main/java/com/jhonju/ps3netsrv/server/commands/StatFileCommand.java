@@ -13,6 +13,7 @@ import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
+import com.jhonju.ps3netsrv.server.io.chd.ChdFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 public class StatFileCommand extends FileCommand {
@@ -55,19 +56,31 @@ public class StatFileCommand extends FileCommand {
   }
 
   @Override
+  protected void sendPathError() throws IOException, PS3NetSrvException {
+    send(new StatFileResult());
+  }
+
+  @Override
   public void executeTask() throws IOException, PS3NetSrvException {
-    ctx.setFile(null);
-    Set<IFile> files = getFile();
-    if (files != null) {
+    Set<IFile> files = resolveReadPath(receivePath());
+    try {
       for (IFile file : files) {
         if (!file.exists())
-          break;
-        ctx.setFile(files);
+          continue;
         StatFileResult statResult;
         if (file.isDirectory()) {
           statResult = new StatFileResult(EMPTY_SIZE, file.lastModified() / MILLISECONDS_IN_SECOND,
               file.lastModified() / MILLISECONDS_IN_SECOND, 0, true);
         } else {
+          long length;
+          try {
+            length = ChdFile.hasExtension(file.getName()) && file.isFile()
+                ? ChdFile.decodedLength(file) : file.length();
+          } catch (IOException | SecurityException e) {
+            FileLogger.logWarning("Unable to stat " + requestedPath, e);
+            send(new StatFileResult());
+            return;
+          }
           long[] fileStats = { 0, 0 };
           long modifiedTime = file.lastModified() / MILLISECONDS_IN_SECOND;
 
@@ -87,11 +100,13 @@ public class StatFileCommand extends FileCommand {
           if (fileStats[0] == 0) fileStats[0] = modifiedTime;
           if (fileStats[1] == 0) fileStats[1] = modifiedTime;
 
-          statResult = new StatFileResult(file.length(), modifiedTime, fileStats[0], fileStats[1], false);
+          statResult = new StatFileResult(length, modifiedTime, fileStats[0], fileStats[1], false);
         }
         send(statResult);
         return;
       }
+    } finally {
+      Context.closeFiles(files);
     }
     send(new StatFileResult());
   }

@@ -5,6 +5,7 @@ import android.provider.DocumentsContract;
 
 import androidx.annotation.RequiresApi;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
@@ -25,6 +26,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /**
  * VirtualIsoFile constructs and serves a virtual ISO 9660 filesystem image
@@ -164,7 +167,7 @@ public class VirtualIsoFile implements IFile {
   /** Explicit protocol mode, or null to retain automatic PS3_GAME detection. */
   public VirtualIsoFile(IFile rootDir, android.content.Context context, Boolean requestedPs3Mode) throws IOException {
     if (rootDir == null) {
-      throw new IOException("root dir should not be null");
+      throw new IOException(getAppContext().getString(R.string.error_virtual_iso_root_missing));
     }
     this.rootFile = rootDir;
     IFile scanRoot = rootDir instanceof FileCustom ? ((FileCustom) rootDir).scopedToTree() : rootDir;
@@ -175,7 +178,7 @@ public class VirtualIsoFile implements IFile {
     // The original server uses the protocol prefix to select DVD or PS3 mode.
     String detectedTitleId = Boolean.FALSE.equals(requestedPs3Mode) ? null : ParamSfoParser.getTitleId(scanRoot);
     if (Boolean.TRUE.equals(requestedPs3Mode) && detectedTitleId == null) {
-      throw new IOException("Missing PS3 title ID for virtual PS3 ISO");
+      throw new IOException(getAppContext().getString(R.string.error_virtual_iso_title_id_missing));
     }
     this.ps3Mode = requestedPs3Mode != null ? requestedPs3Mode : detectedTitleId != null;
     this.titleId = detectedTitleId;
@@ -231,7 +234,9 @@ public class VirtualIsoFile implements IFile {
     int filesStartLba = placeDirectories(joliet, jolietDirectoryLba);
     long usedSectors = filesStartLba + fileSectors;
     long finalVolumeSize = ((usedSectors + 31) & ~31L) + 32;
-    if (finalVolumeSize > 0xffffffffL) throw new IOException("Virtual ISO exceeds the supported volume size");
+    if (finalVolumeSize > 0xffffffffL) {
+      throw new IOException(getAppContext().getString(R.string.error_virtual_iso_volume_size));
+    }
 
     fsBufSize = filesStartLba * SECTOR_SIZE;
     fsBuf = ByteBuffer.allocate(fsBufSize).order(ByteOrder.LITTLE_ENDIAN);
@@ -323,7 +328,7 @@ public class VirtualIsoFile implements IFile {
 
     IFile[] files = dir.listFiles();
     if (files == null) {
-      throw new IOException("Could not list the mounted directory");
+      throw new IOException(getAppContext().getString(R.string.error_list_mounted_directory));
     }
 
     scanEntries(Arrays.asList(files), dirEntry, allDirs);
@@ -336,7 +341,7 @@ public class VirtualIsoFile implements IFile {
     for (IFile file : files) {
       String name = file.getName();
       if (name != null && siblings.put(name, file) != null) {
-        throw new IOException("Multiple entries named " + name + " in the mounted directory");
+        throw new IOException(getAppContext().getString(R.string.error_virtual_iso_duplicate_entry, name));
       }
     }
     for (IFile file : files) {
@@ -388,12 +393,14 @@ public class VirtualIsoFile implements IFile {
   private void scanDirectoryOptimized(DocumentFileCustom dir, DirList dirEntry, List<DirList> allDirs)
       throws IOException {
     String dirDocId = DocumentsContract.getDocumentId(dir.documentFile.getUri());
-    if (!visitedDocIds.add(dirDocId)) throw new IOException("Cycle in the mounted document tree");
+    if (!visitedDocIds.add(dirDocId)) {
+      throw new IOException(getAppContext().getString(R.string.error_mounted_document_cycle));
+    }
 
     try {
       scanEntries(dir.listChildrenForMount(), dirEntry, allDirs);
     } catch (RuntimeException e) {
-      throw new IOException("Could not read mounted directory", e);
+      throw new IOException(getAppContext().getString(R.string.error_read_mounted_directory), e);
     } finally {
       visitedDocIds.remove(dirDocId);
     }
@@ -469,7 +476,9 @@ public class VirtualIsoFile implements IFile {
     for (FileEntry file : files) {
       file.rlba = currentSectorOffset;
       currentSectorOffset += sectors(file.size);
-      if (currentSectorOffset > 0xffffffffL) throw new IOException("Virtual ISO exceeds the supported volume size");
+      if (currentSectorOffset > 0xffffffffL) {
+        throw new IOException(getAppContext().getString(R.string.error_virtual_iso_volume_size));
+      }
       fileList.add(file);
       if (file.size > MULTIEXTENT_PART_SIZE) {
         file.extentParts = (int) ((file.size - 1) / MULTIEXTENT_PART_SIZE + 1);
@@ -508,7 +517,7 @@ public class VirtualIsoFile implements IFile {
       for (DirectoryRecord record : dir.records) {
         if (record.directory != null) {
           if (directories.size() == MAX_DIRECTORY_COUNT) {
-            throw new IOException("Too many directories for the ISO 9660 path table");
+            throw new IOException(getAppContext().getString(R.string.error_iso_path_table_limit));
           }
           record.directory.number = directories.size() + 1;
           directories.add(record.directory);
@@ -615,7 +624,7 @@ public class VirtualIsoFile implements IFile {
       }
       long count = sectors(size);
       if (lba + count > Integer.MAX_VALUE / SECTOR_SIZE) {
-        throw new IOException("Virtual ISO metadata exceeds the supported buffer size");
+        throw new IOException(getAppContext().getString(R.string.error_virtual_iso_metadata_size));
       }
       dir.lba = lba;
       dir.size = (int) (count * SECTOR_SIZE);
@@ -786,7 +795,7 @@ public class VirtualIsoFile implements IFile {
 
   @Override
   public synchronized int read(byte[] buffer, int offset, int length, long position) throws IOException {
-    if (fsBuf == null) throw new IOException("Virtual ISO is closed");
+    if (fsBuf == null) throw new IOException(getAppContext().getString(R.string.error_virtual_iso_closed));
     long remaining = length;
     int r = 0;
     int bufOffset = offset;
@@ -935,13 +944,13 @@ public class VirtualIsoFile implements IFile {
     try {
       file.close();
     } catch (IOException e) {
-      FileLogger.logWarning("Could not close virtual ISO source", e);
+      FileLogger.logWarning(getAppContext().getString(R.string.error_close_virtual_iso_source), e);
     }
   }
 
   @Override
   public void write(byte[] buffer) throws IOException {
-    throw new IOException("ReadOnly");
+    throw new IOException(getAppContext().getString(R.string.error_virtual_iso_read_only));
   }
 
   @Override

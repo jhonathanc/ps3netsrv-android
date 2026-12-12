@@ -1,8 +1,13 @@
 package com.jhonju.ps3netsrv.server.io;
 
+import com.jhonju.ps3netsrv.R;
+import com.jhonju.ps3netsrv.server.utils.FileLogger;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /**
  * Parser for PS3 PARAM.SFO files.
@@ -38,10 +43,10 @@ public class ParamSfoParser {
         return parseTitleId(paramSfo);
       }
     } catch (IOException e) {
-      com.jhonju.ps3netsrv.server.utils.FileLogger.logError(e);
+      FileLogger.logError(e);
       return null;
     } catch (Exception e) {
-      com.jhonju.ps3netsrv.server.utils.FileLogger.logError(new RuntimeException("Error in ParamSfoParser", e));
+      FileLogger.logError(getAppContext().getString(R.string.error_parse_param_sfo), e);
       return null;
     }
   }

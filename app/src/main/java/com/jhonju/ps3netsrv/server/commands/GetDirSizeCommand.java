@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.commands;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
@@ -10,6 +11,8 @@ import com.jhonju.ps3netsrv.server.utils.FileLogger;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Set;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 public class GetDirSizeCommand extends FileCommand {
 
@@ -33,7 +36,7 @@ public class GetDirSizeCommand extends FileCommand {
         }
       }
     } catch (IOException e) {
-      FileLogger.logWarning("Could not calculate directory size", e);
+      FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_directory_size), e);
       size = ERROR_CODE;
     } finally {
       Context.closeFiles(files);
@@ -44,7 +47,9 @@ public class GetDirSizeCommand extends FileCommand {
   private static long calculateFileSize(IFile file) throws IOException {
     if (!file.isDirectory()) return file.storageLength();
     IFile[] children = file.listFiles();
-    if (children == null) throw new IOException("Could not list " + file.getName());
+    if (children == null) {
+      throw new IOException(getAppContext().getString(R.string.error_list_directory_named, file.getName()));
+    }
     try {
       long size = 0;
       for (IFile child : children) {

@@ -176,7 +176,8 @@ public abstract class FileCommand extends AbstractCommand {
             String rootPrefix = rootCanonical.endsWith(java.io.File.separator)
                 ? rootCanonical : rootCanonical + java.io.File.separator;
             if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
-              FileLogger.logWarning("Path outside the shared root: " + formattedPath + " resolves to " + targetCanonical);
+              FileLogger.logWarning(ctx.getAndroidContext().getString(
+                  R.string.error_path_outside_root, formattedPath, targetCanonical));
               continue;
             }
 
@@ -185,7 +186,7 @@ public abstract class FileCommand extends AbstractCommand {
                   : new FileCustom(targetFile, ctx.getAndroidContext()));
             }
           } catch (IOException e) {
-            FileLogger.logError("Error resolving canonical path", e);
+            FileLogger.logError(ctx.getAndroidContext().getString(R.string.error_resolve_path), e);
           }
         }
         if (firstOnly && !files.isEmpty()) break;

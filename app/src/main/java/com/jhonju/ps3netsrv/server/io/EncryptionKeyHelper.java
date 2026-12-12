@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.ENCRYPTION_KEY_SIZE;
 
 public final class EncryptionKeyHelper {
@@ -22,6 +23,7 @@ public final class EncryptionKeyHelper {
   }
 
   static byte[] parseKeyFromStream(InputStream inputStream, Context context) throws IOException {
+    Context messages = context == null ? getAppContext() : context;
     byte[] buffer = new byte[64];
     try {
       int bytesRead = 0;
@@ -38,7 +40,7 @@ public final class EncryptionKeyHelper {
       }
 
       if (bytesRead == 0 || (bytesRead == buffer.length && inputStream.read() != -1)) {
-        throw invalidKey(context);
+        throw invalidKey(messages);
       }
       if (bytesRead == ENCRYPTION_KEY_SIZE) {
         return Arrays.copyOf(buffer, ENCRYPTION_KEY_SIZE);
@@ -51,15 +53,13 @@ public final class EncryptionKeyHelper {
         while (end > start && (buffer[end - 1] & 0xff) <= ' ') end--;
         int hexLength = end - start;
         if (hexLength == HEX_KEY_LENGTH) {
-          return decodeHexKey(buffer, start, context);
+          return decodeHexKey(buffer, start, messages);
         }
         if (hexLength < HEX_KEY_LENGTH) {
-          throw new IOException(context == null ? "Redump key hex string too short: " + hexLength
-              : context.getString(R.string.error_redump_key_hex_short, hexLength));
+          throw new IOException(messages.getString(R.string.error_redump_key_hex_short, hexLength));
         }
       }
-      throw new IOException(context == null ? "Redump key has invalid size: " + bytesRead
-          : context.getString(R.string.error_redump_key_size_invalid, bytesRead));
+      throw new IOException(messages.getString(R.string.error_redump_key_size_invalid, bytesRead));
     } finally {
       Arrays.fill(buffer, (byte) 0);
     }
@@ -81,6 +81,6 @@ public final class EncryptionKeyHelper {
   }
 
   private static IOException invalidKey(Context context) {
-    return new IOException(context == null ? "Redump key is invalid" : context.getString(R.string.error_redump_key_invalid));
+    return new IOException(context.getString(R.string.error_redump_key_invalid));
   }
 }

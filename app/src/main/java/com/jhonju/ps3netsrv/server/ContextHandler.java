@@ -54,7 +54,7 @@ public class ContextHandler extends Thread {
   /** Reserve before starting the worker; zero keeps the unlimited setting. */
   public synchronized boolean startIfCapacity(int limit) {
     if (getState() != State.NEW) {
-      throw new IllegalThreadStateException("Client handler already started");
+      throw new IllegalThreadStateException(androidContext.getString(R.string.error_client_handler_already_started));
     }
     int current;
     do {
@@ -85,7 +85,7 @@ public class ContextHandler extends Thread {
     try {
       socket.close();
     } catch (IOException e) {
-      FileLogger.logWarning("Error closing client socket", e);
+      FileLogger.logWarning(androidContext.getString(R.string.error_close_client_socket), e);
     }
   }
 

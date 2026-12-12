@@ -1,7 +1,9 @@
 package com.jhonju.ps3netsrv.server.commands;
 
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.LONG_CAPACITY;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
@@ -97,7 +99,7 @@ public class ReadDirCommand extends AbstractCommand {
       this.cIsDirectory = isDirectory;
       byte[] encoded = name.getBytes(StandardCharsets.UTF_8);
       if (encoded.length >= MAX_FILE_NAME_LENGTH || name.indexOf('\0') >= 0) {
-        throw new IllegalArgumentException("File name does not fit the protocol field");
+        throw new IllegalArgumentException(getAppContext().getString(R.string.error_protocol_file_name));
       }
       this.dName = new byte[MAX_FILE_NAME_LENGTH];
       System.arraycopy(encoded, 0, dName, 0, encoded.length);
@@ -138,7 +140,7 @@ public class ReadDirCommand extends AbstractCommand {
     if (directories != null) {
       for (IFile file : directories) {
         if (entries.size() >= MAX_ENTRIES) {
-          FileLogger.logWarning("Maximum entries limit reached in directory listing");
+          FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_directory_entry_limit));
           break;
         }
 
@@ -149,7 +151,7 @@ public class ReadDirCommand extends AbstractCommand {
             if (files != null) {
               for (IFile f : files) {
                 if (entries.size() >= MAX_ENTRIES) {
-                  FileLogger.logWarning("Maximum entries limit reached");
+                  FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_directory_entry_limit));
                   break;
                 }
 
@@ -157,7 +159,7 @@ public class ReadDirCommand extends AbstractCommand {
                 if (fileName == null || fileName.indexOf('\0') >= 0
                     || fileName.getBytes(StandardCharsets.UTF_8).length >= MAX_FILE_NAME_LENGTH) {
                   // Do not advertise a truncated alias that the client cannot open.
-                  FileLogger.logWarning("Skipping file name that cannot be represented in READ_DIR");
+                  FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_read_dir_entry_name));
                   continue;
                 }
                 if (addedNames.add(fileName)) {
@@ -168,7 +170,7 @@ public class ReadDirCommand extends AbstractCommand {
               }
             }
           } catch (IOException e) {
-            FileLogger.logError("Error reading directory contents", e);
+            FileLogger.logError(ctx.getAndroidContext().getString(R.string.error_list_directory), e);
             // Continue with next directory rather than failing completely
           } finally {
             if (files != null) {

@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.commands;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
@@ -46,7 +47,7 @@ public class ReadDirEntryCommand extends AbstractCommand {
     try {
       entry = ctx.nextDirectoryEntry();
     } catch (IOException | SecurityException e) {
-      FileLogger.logWarning("Unable to list directory entries", e);
+      FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_list_directory), e);
       ctx.setDirectories(null);
       entry = null;
     }

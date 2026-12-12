@@ -35,7 +35,7 @@ public class DeleteFileCommand extends FileCommand {
           deleted = directory ? file.deleteEmptyDirectory() : file.isFile() && file.delete();
         }
       } catch (IOException | SecurityException e) {
-        FileLogger.logWarning("Unable to delete " + path, e);
+        FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_delete_file, path), e);
       }
     }
     send(deleted ? SUCCESS_CODE_BYTEARRAY : ERROR_CODE_BYTEARRAY);

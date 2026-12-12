@@ -29,7 +29,7 @@ public class MakeDirCommand extends FileCommand {
           success = parent.createDirectory(fileName);
         }
       } catch (IOException | SecurityException e) {
-        FileLogger.logWarning("Unable to create directory " + path, e);
+        FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_create_directory, path), e);
       }
     }
 

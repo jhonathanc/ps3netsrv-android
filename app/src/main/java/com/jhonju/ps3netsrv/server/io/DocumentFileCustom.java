@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.io;
 
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DKEY_EXT;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DOT_STR;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.ISO_EXTENSION;
@@ -111,7 +112,7 @@ public class DocumentFileCustom implements IFile {
   }
 
   private void init() throws IOException {
-    if (closed) throw new IOException("File is closed");
+    if (closed) throw new IOException(androidContext.getString(R.string.error_file_closed));
     if (isInitialized)
       return;
 
@@ -123,7 +124,7 @@ public class DocumentFileCustom implements IFile {
     try {
       if (documentFile != null && isFile()) {
         this.pfd = contentResolver.openFileDescriptor(documentFile.getUri(), READ_ONLY_MODE);
-        if (pfd == null) throw new IOException("Provider returned no file descriptor");
+        if (pfd == null) throw new IOException(androidContext.getString(R.string.error_no_file_descriptor));
         this.fis = new FileInputStream(pfd.getFileDescriptor());
         this.fileChannel = fis.getChannel();
 
@@ -148,7 +149,7 @@ public class DocumentFileCustom implements IFile {
             ByteBuffer header = ByteBuffer.wrap(sec0sec1);
             while (header.hasRemaining()) {
               if (fileChannel.read(header) <= 0) {
-                throw new IOException("Incomplete PS3 ISO header");
+                throw new IOException(androidContext.getString(R.string.error_ps3_iso_header_incomplete));
               }
             }
           }
@@ -230,7 +231,7 @@ public class DocumentFileCustom implements IFile {
         totalSize += partDoc.storageLength();
         partCount++;
       } catch (IOException e) {
-        FileLogger.logError("Error opening multipart ISO part: " + partName, e);
+        FileLogger.logError(androidContext.getString(R.string.error_open_iso_part, partName), e);
         break;
       }
     }
@@ -268,7 +269,7 @@ public class DocumentFileCustom implements IFile {
 
   private byte[] getKeyFromDocumentFile(DocumentFile file) throws IOException {
     try (InputStream is = contentResolver.openInputStream(file.getUri())) {
-      if (is == null) throw new IOException("Provider returned no input stream");
+      if (is == null) throw new IOException(androidContext.getString(R.string.error_no_input_stream));
       return EncryptionKeyHelper.parseKeyFromStream(is, androidContext);
     }
   }
@@ -304,7 +305,7 @@ public class DocumentFileCustom implements IFile {
       requireCompleteChildren(children);
       if (children.moveToNext()) return false;
     } catch (RuntimeException e) {
-      throw new IOException("Could not inspect directory contents before deleting", e);
+      throw new IOException(androidContext.getString(R.string.error_inspect_directory_before_delete), e);
     }
     return documentFile.delete();
   }
@@ -318,10 +319,12 @@ public class DocumentFileCustom implements IFile {
 
   @RequiresApi(api = Build.VERSION_CODES.KITKAT)
   static void requireCompleteChildren(Cursor children) throws IOException {
-    if (children == null) throw new IOException("Provider did not return directory contents");
+    if (children == null) {
+      throw new IOException(getAppContext().getString(R.string.error_provider_no_directory_contents));
+    }
     Bundle extras = children.getExtras();
     if (extras.getBoolean(DocumentsContract.EXTRA_LOADING) || extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
-      throw new IOException("Provider did not finish listing the directory");
+      throw new IOException(getAppContext().getString(R.string.error_provider_incomplete_directory));
     }
   }
 
@@ -344,7 +347,7 @@ public class DocumentFileCustom implements IFile {
         String id = cursor.getString(0);
         String name = cursor.getString(1);
         if (id == null || name == null || !documentIds.add(id)) {
-          throw new IOException("Invalid document metadata in the mounted directory");
+          throw new IOException(androidContext.getString(R.string.error_invalid_mounted_document_metadata));
         }
         Uri uri = DocumentsContract.buildDocumentUriUsingTree(parentUri, id);
         // A single document preserves the full grant URI. Track its parent explicitly for related files.
@@ -455,7 +458,7 @@ public class DocumentFileCustom implements IFile {
 
   @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
-    if (closed) throw new IOException("File is closed");
+    if (closed) throw new IOException(androidContext.getString(R.string.error_file_closed));
     if (!isInitialized)
       init();
 
@@ -463,7 +466,7 @@ public class DocumentFileCustom implements IFile {
       return readMultipart(buffer, offset, length, position);
     }
 
-    if (fileChannel == null) throw new IOException("Not a regular document");
+    if (fileChannel == null) throw new IOException(androidContext.getString(R.string.error_not_regular_document));
     if (encryptionType == EEncryptionType.NONE) {
       return readRaw(buffer, offset, length, position);
     }
@@ -511,19 +514,19 @@ public class DocumentFileCustom implements IFile {
           if (partChannels[i] != null)
             partChannels[i].close();
         } catch (Exception e) {
-          FileLogger.logError("Error closing part channel " + i, e);
+          FileLogger.logError(androidContext.getString(R.string.error_close_iso_part_channel, i), e);
         }
         try {
           if (partStreams[i] != null)
             partStreams[i].close();
         } catch (Exception e) {
-          FileLogger.logError("Error closing part stream " + i, e);
+          FileLogger.logError(androidContext.getString(R.string.error_close_iso_part_stream, i), e);
         }
         try {
           if (partPfds[i] != null)
             partPfds[i].close();
         } catch (Exception e) {
-          FileLogger.logError("Error closing part pfd " + i, e);
+          FileLogger.logError(androidContext.getString(R.string.error_close_iso_part_descriptor, i), e);
         }
       }
       // Nullify the main references since they were closed above as part 0
@@ -535,7 +538,7 @@ public class DocumentFileCustom implements IFile {
         if (fileChannel != null)
           fileChannel.close();
       } catch (Exception e) {
-        FileLogger.logError("Error closing fileChannel", e);
+        FileLogger.logError(androidContext.getString(R.string.error_close_file_channel), e);
       } finally {
         fileChannel = null;
       }
@@ -544,7 +547,7 @@ public class DocumentFileCustom implements IFile {
         if (fis != null)
           fis.close();
       } catch (Exception e) {
-        FileLogger.logError("Error closing fis", e);
+        FileLogger.logError(androidContext.getString(R.string.error_close_input_stream), e);
       } finally {
         fis = null;
       }
@@ -553,7 +556,7 @@ public class DocumentFileCustom implements IFile {
         if (pfd != null)
           pfd.close();
       } catch (Exception e) {
-        FileLogger.logError("Error closing pfd", e);
+        FileLogger.logError(androidContext.getString(R.string.error_close_file_descriptor), e);
       } finally {
         pfd = null;
       }
@@ -563,7 +566,9 @@ public class DocumentFileCustom implements IFile {
   @Override
   public OutputStream openForWrite(String name) throws IOException {
     IFile.requireChildName(name);
-    if (!isDirectory()) throw new IOException("Write destination is not a directory");
+    if (!isDirectory()) {
+      throw new IOException(androidContext.getString(R.string.error_write_destination_not_directory));
+    }
     DocumentFile child = documentFile.findFile(name);
     if (child == null) child = documentFile.createFile("application/octet-stream", name);
     if (child == null || !child.isFile() || !name.equals(child.getName())) {

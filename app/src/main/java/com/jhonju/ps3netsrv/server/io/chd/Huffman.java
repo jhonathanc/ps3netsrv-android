@@ -1,7 +1,11 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
+
 import java.io.IOException;
 import java.util.Arrays;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** Canonical Huffman codes used in the CHD map and huff codec. */
 final class Huffman {
@@ -11,10 +15,10 @@ final class Huffman {
   private Huffman(int[] lengths, int limit) throws IOException {
     int deepest = 0;
     for (int length : lengths) {
-      if (length > limit) throw new IOException("Invalid CHD Huffman length");
+      if (length > limit) throw new IOException(getAppContext().getString(R.string.error_chd_huffman_length));
       deepest = Math.max(deepest, length);
     }
-    if (deepest == 0) throw new IOException("Empty CHD Huffman tree");
+    if (deepest == 0) throw new IOException(getAppContext().getString(R.string.error_chd_huffman_empty_tree));
     maxBits = deepest;
     table = new int[1 << maxBits];
     int[] counts = new int[maxBits + 1];
@@ -23,7 +27,7 @@ final class Huffman {
     for (int length = maxBits; length > 0; length--) {
       int end = start + counts[length];
       if (end > (1 << length) || (length > 1 && (end & 1) != 0)) {
-        throw new IOException("Invalid CHD Huffman tree");
+        throw new IOException(getAppContext().getString(R.string.error_chd_huffman_tree));
       }
       counts[length] = start;
       start = end >>> 1;
@@ -89,13 +93,15 @@ final class Huffman {
 
   int read(Bits bits) throws IOException {
     int entry = table[bits.peek(maxBits)];
-    if (entry == 0) throw new IOException("Invalid CHD Huffman code");
+    if (entry == 0) throw new IOException(getAppContext().getString(R.string.error_chd_huffman_code));
     bits.read(entry & 31);
     return entry >>> 5;
   }
 
   private static void fill(int[] array, int index, int count, int value) throws IOException {
-    if (count > array.length - index) throw new IOException("Invalid CHD Huffman run");
+    if (count > array.length - index) {
+      throw new IOException(getAppContext().getString(R.string.error_chd_huffman_run));
+    }
     Arrays.fill(array, index, index + count, value);
   }
 }

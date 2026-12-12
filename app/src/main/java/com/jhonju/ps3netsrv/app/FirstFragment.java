@@ -21,6 +21,7 @@ import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
@@ -83,8 +84,8 @@ public class FirstFragment extends Fragment {
       }
     });
     startStop.setOnClickListener(button -> {
+      ServerState state = PS3NetService.getState().getValue();
       try {
-        ServerState state = PS3NetService.getState().getValue();
         if (state.status == ServerState.Status.RUNNING) {
           PS3NetService.stop(requireContext());
         } else if (state.status == ServerState.Status.STOPPED && addressExecutor != null) {
@@ -93,7 +94,8 @@ public class FirstFragment extends Fragment {
           checkAddresses();
         }
       } catch (RuntimeException e) {
-        showError(e);
+        showError(state.status == ServerState.Status.RUNNING
+            ? R.string.error_stop_server : R.string.error_start_server, e);
       }
     });
     view.findViewById(R.id.button_allow_background).setOnClickListener(button -> {
@@ -105,7 +107,7 @@ public class FirstFragment extends Fragment {
         try {
           startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
         } catch (ActivityNotFoundException | SecurityException fallbackError) {
-          showError(fallbackError);
+          showError(R.string.error_open_battery_settings, fallbackError);
         }
       }
     });
@@ -140,14 +142,14 @@ public class FirstFragment extends Fragment {
     updateStartStop(state);
     if (error == null) localAddresses = addresses;
     if (state.status == ServerState.Status.RUNNING) {
-      if (error != null) FileLogger.logWarning("Could not refresh the server address", error);
+      if (error != null) FileLogger.logWarning(getString(R.string.error_refresh_server_address), error);
       showRunningState(state);
       handler.removeCallbacks(refreshAddresses);
       handler.postDelayed(refreshAddresses, ADDRESS_REFRESH_MS);
     } else if (shouldStart && state.status == ServerState.Status.STOPPED) {
       try {
         if (error != null) {
-          showError(error);
+          showError(R.string.error_refresh_server_address, error);
         } else if (localAddresses.isEmpty()) {
           Snackbar.make(startStop, R.string.connection_disabled, Snackbar.LENGTH_LONG).show();
         } else if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
@@ -157,7 +159,7 @@ public class FirstFragment extends Fragment {
           startServer();
         }
       } catch (RuntimeException e) {
-        showError(e);
+        showError(R.string.error_start_server, e);
       }
     }
   }
@@ -189,14 +191,16 @@ public class FirstFragment extends Fragment {
       // Notification denial does not prevent a foreground service from running.
       PS3NetService.startOnLan(requireContext());
     } catch (RuntimeException e) {
-      showError(e);
+      showError(R.string.error_start_server, e);
     }
   }
 
-  private void showError(Exception e) {
+  private void showError(@StringRes int messageId, RuntimeException error) {
     View view = getView();
     if (view != null) {
-      Snackbar.make(view, getString(R.string.error_occurred, e.getMessage()), Snackbar.LENGTH_LONG).show();
+      String message = getString(messageId);
+      FileLogger.logError(message, error);
+      Snackbar.make(view, message, Snackbar.LENGTH_LONG).show();
     }
   }
 

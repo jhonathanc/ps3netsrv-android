@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.utils;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.io.PS3RegionInfo;
 
@@ -14,6 +15,8 @@ import java.util.Arrays;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 public class BinaryUtils {
 
@@ -90,7 +93,7 @@ public class BinaryUtils {
 
   public static ByteBuffer readCommandData(InputStream in, int size) throws IOException {
     if (size < 0 || size > BUFFER_SIZE) {
-      throw new IOException("Invalid command payload size: " + size);
+      throw new IOException(getAppContext().getString(R.string.error_command_payload_size, size));
     }
     byte[] data = new byte[size];
     int bytesRead = 0;
@@ -99,10 +102,10 @@ public class BinaryUtils {
       if (result == -1) {
         if (bytesRead == 0)
           return null;
-        throw new EOFException("Incomplete command payload");
+        throw new EOFException(getAppContext().getString(R.string.error_command_payload_incomplete));
       }
       if (result == 0) {
-        throw new IOException("No progress reading command payload");
+        throw new IOException(getAppContext().getString(R.string.error_command_payload_no_progress));
       }
       bytesRead += result;
     }
@@ -115,12 +118,12 @@ public class BinaryUtils {
 
   public static PS3RegionInfo[] getRegionInfos(byte[] sec0sec1) throws IOException {
     if (sec0sec1 == null || sec0sec1.length < 16) {
-      throw new IOException("Missing PS3 ISO region table");
+      throw new IOException(getAppContext().getString(R.string.error_ps3_iso_region_table_missing));
     }
     ByteBuffer header = ByteBuffer.wrap(sec0sec1).order(ByteOrder.BIG_ENDIAN);
     long count = 2L * header.getInt(0) - 1;
     if (count < 1 || count > (sec0sec1.length - 12) / INT_CAPACITY) {
-      throw new IOException("Invalid PS3 ISO region count");
+      throw new IOException(getAppContext().getString(R.string.error_ps3_iso_region_count));
     }
     int regionCount = (int) count;
     PS3RegionInfo[] regionInfos = new PS3RegionInfo[regionCount];
@@ -129,7 +132,9 @@ public class BinaryUtils {
       int offset = 12 + (i * INT_CAPACITY);
       boolean encrypted = (i & 1) != 0;
       long lastSector = (header.getInt(offset) & 0xffffffffL) - (encrypted ? 1 : 0);
-      if (lastSector < firstSector) throw new IOException("Unordered PS3 ISO regions");
+      if (lastSector < firstSector) {
+        throw new IOException(getAppContext().getString(R.string.error_ps3_iso_region_order));
+      }
       regionInfos[i] = new PS3RegionInfo(encrypted, firstSector * SECTOR_SIZE,
           (lastSector + 1) * SECTOR_SIZE - 1);
       firstSector = lastSector + 1;
@@ -145,7 +150,7 @@ public class BinaryUtils {
   public static int readEncryptedIso(PositionedRead source, long fileSize, SecretKeySpec key,
       byte[] iv, PS3RegionInfo[] regions, byte[] target, int offset, int length, long position)
       throws IOException {
-    if (position < 0) throw new IOException("Negative ISO read position");
+    if (position < 0) throw new IOException(getAppContext().getString(R.string.error_iso_read_position));
     if (length == 0) return 0;
     if (position >= fileSize) return -1;
 
@@ -187,7 +192,7 @@ public class BinaryUtils {
       long position) throws IOException {
     while (length > 0) {
       int count = source.read(target, offset, length, position);
-      if (count <= 0) throw new EOFException("Incomplete ISO sector data");
+      if (count <= 0) throw new EOFException(getAppContext().getString(R.string.error_iso_sector_incomplete));
       length -= count;
       offset += count;
       position += count;
@@ -289,7 +294,7 @@ public class BinaryUtils {
       cipher.init(Cipher.ENCRYPT_MODE, keySpec, ivSpec);
       return cipher.doFinal(sec0sec1, _3K3Y_KEY_OFFSET, ENCRYPTION_KEY_SIZE);
     } catch (Exception e) {
-      throw new IOException("Failed to convert D1 to key", e);
+      throw new IOException(getAppContext().getString(R.string.error_d1_key_conversion), e);
     }
   }
 

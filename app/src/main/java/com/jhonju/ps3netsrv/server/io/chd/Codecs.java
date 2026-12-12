@@ -1,9 +1,13 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
+
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** Codecs used by chdman's default CD and DVD compression profiles. */
 final class Codecs {
@@ -49,7 +53,7 @@ final class Codecs {
       case FLAC:
         if (size == 0 || (input[0] != 'B' && input[0] != 'L') || output.length % 4 != 0
             || flac().decode(input, 1, size - 1, output, input[0] == 'L') != size) {
-          throw new IOException("Invalid CHD FLAC hunk");
+          throw new IOException(getAppContext().getString(R.string.error_chd_flac_hunk));
         }
         break;
       case CD_ZLIB:
@@ -58,12 +62,14 @@ final class Codecs {
         decodeCd(codec, input, size, output);
         break;
       default:
-        throw new IOException("Unsupported CHD codec: " + codecName(codec));
+        throw new IOException(getAppContext().getString(R.string.error_chd_codec, codecName(codec)));
     }
   }
 
   private void decodeCd(int codec, byte[] input, int size, byte[] output) throws IOException {
-    if (output.length % CD_FRAME != 0) throw new IOException("Invalid CHD CD hunk size");
+    if (output.length % CD_FRAME != 0) {
+      throw new IOException(getAppContext().getString(R.string.error_chd_cd_hunk_size));
+    }
     int frames = output.length / CD_FRAME;
     if (cdData == null) {
       cdData = new byte[frames * CD_DATA];
@@ -75,11 +81,15 @@ final class Codecs {
     } else {
       int flagsBytes = (frames + 7) / 8;
       int dataStart = flagsBytes + (output.length < 65536 ? 2 : 3);
-      if (size < dataStart) throw new IOException("Truncated CHD CD header");
+      if (size < dataStart) {
+        throw new IOException(getAppContext().getString(R.string.error_chd_cd_header_truncated));
+      }
       int compressedSize = 0;
       for (int i = flagsBytes; i < dataStart; i++) compressedSize = (compressedSize << 8) | (input[i] & 0xff);
       subcodeStart = dataStart + compressedSize;
-      if (compressedSize == 0 || subcodeStart > size) throw new IOException("Invalid CHD CD payload size");
+      if (compressedSize == 0 || subcodeStart > size) {
+        throw new IOException(getAppContext().getString(R.string.error_chd_cd_payload_size));
+      }
       if (codec == CD_LZMA) {
         lzma(input, dataStart, compressedSize, cdData);
       } else {
@@ -136,10 +146,10 @@ final class Codecs {
         written += count;
       }
       if (!inflater.finished() || written != output.length || inflater.getRemaining() != 0) {
-        throw new IOException("Invalid CHD DEFLATE hunk");
+        throw new IOException(getAppContext().getString(R.string.error_chd_deflate_hunk));
       }
     } catch (DataFormatException e) {
-      throw new IOException("Invalid CHD DEFLATE data", e);
+      throw new IOException(getAppContext().getString(R.string.error_chd_deflate_data), e);
     }
   }
 

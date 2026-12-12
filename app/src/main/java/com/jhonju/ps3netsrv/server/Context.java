@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.io.IFile;
@@ -23,6 +24,8 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import android.content.ContentResolver;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /**
  * Context manages the server-side state for a single PS3 client connection.
@@ -69,11 +72,13 @@ public class Context implements Closeable {
 
   Context(Socket socket, List<String> rootDirectories, ContentResolver contentResolver,
       android.content.Context androidContext, int requestTimeoutMs) {
-    this.rootDirectories = java.util.Objects.requireNonNull(rootDirectories, "rootDirectories cannot be null");
-    this.socket = java.util.Objects.requireNonNull(socket, "socket cannot be null");
-    this.contentResolver = java.util.Objects.requireNonNull(contentResolver, "contentResolver cannot be null");
-    this.androidContext = java.util.Objects.requireNonNull(androidContext, "androidContext cannot be null");
-    if (requestTimeoutMs <= 0) throw new IllegalArgumentException("Request timeout must be positive");
+    this.rootDirectories = java.util.Objects.requireNonNull(rootDirectories, "rootDirectories");
+    this.socket = java.util.Objects.requireNonNull(socket, "socket");
+    this.contentResolver = java.util.Objects.requireNonNull(contentResolver, "contentResolver");
+    this.androidContext = java.util.Objects.requireNonNull(androidContext, "androidContext");
+    if (requestTimeoutMs <= 0) {
+      throw new IllegalArgumentException(androidContext.getString(R.string.error_request_timeout_positive));
+    }
     this.requestTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs);
   }
 
@@ -145,7 +150,7 @@ public class Context implements Closeable {
    */
   public InputStream getInputStream() throws IOException {
     if (socket == null) {
-      throw new IOException("Socket is not connected");
+      throw new IOException(androidContext.getString(R.string.error_socket_not_connected));
     }
     return socket.getInputStream();
   }
@@ -190,10 +195,19 @@ public class Context implements Closeable {
       }
 
       long remainingNanos = deadlineNanos - System.nanoTime();
-      if (remainingNanos <= 0) throw new SocketTimeoutException("Timed out while reading the NETISO request");
+      if (remainingNanos <= 0) {
+        throw new SocketTimeoutException(androidContext.getString(R.string.error_netiso_timeout));
+      }
       // Round up because zero would disable the socket timeout.
       setTimeout((int) (TimeUnit.NANOSECONDS.toMillis(remainingNanos - 1) + 1));
-      return in.read(buffer, offset, length);
+      try {
+        return in.read(buffer, offset, length);
+      } catch (SocketTimeoutException cause) {
+        SocketTimeoutException error =
+            new SocketTimeoutException(androidContext.getString(R.string.error_netiso_timeout));
+        error.initCause(cause);
+        throw error;
+      }
     }
   }
 
@@ -206,7 +220,7 @@ public class Context implements Closeable {
    */
   public OutputStream getOutputStream() throws IOException {
     if (socket == null) {
-      throw new IOException("Socket is not connected");
+      throw new IOException(androidContext.getString(R.string.error_socket_not_connected));
     }
     return socket.getOutputStream();
   }
@@ -233,7 +247,7 @@ public class Context implements Closeable {
       try {
         file.close();
       } catch (IOException e) {
-        FileLogger.logWarning("Error closing file", e);
+        FileLogger.logWarning(getAppContext().getString(R.string.error_close_file), e);
       }
     }
   }
@@ -299,7 +313,7 @@ public class Context implements Closeable {
       try {
         previous.close();
       } catch (IOException e) {
-        FileLogger.logWarning("Error closing write stream", e);
+        FileLogger.logWarning(androidContext.getString(R.string.error_close_write_stream), e);
       }
     }
   }
@@ -341,7 +355,7 @@ public class Context implements Closeable {
         socket.close();
         FileLogger.logInfo("Client socket closed");
       } catch (IOException e) {
-        FileLogger.logWarning("Error closing socket", e);
+        FileLogger.logWarning(androidContext.getString(R.string.error_close_socket), e);
       } finally {
         socket = null;
       }

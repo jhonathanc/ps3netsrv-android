@@ -1,8 +1,12 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.util.Arrays;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** Raw LZMA1 with CHD's fixed lc=3, lp=0 and pb=2. Each hunk starts a new dictionary. */
 final class Lzma {
@@ -79,7 +83,7 @@ final class Lzma {
         }
       }
       if (rep0 < 0 || rep0 >= position || length > output.length - position) {
-        throw new IOException("Invalid LZMA match");
+        throw new IOException(getAppContext().getString(R.string.error_lzma_match));
       }
       int from = position - rep0 - 1;
       for (int i = 0; i < length; i++) output[position++] = output[from++];
@@ -92,13 +96,15 @@ final class Lzma {
           || range.bit(isRep, state) != 0
           || distance(range, matchLength.read(range, posState)) != -1
           || !range.isFinished()) {
-        throw new IOException("Invalid LZMA hunk termination");
+        throw new IOException(getAppContext().getString(R.string.error_lzma_hunk_termination));
       }
     }
   }
 
   private static int history(byte[] output, int position, int distance) throws IOException {
-    if (distance < 0 || distance >= position) throw new IOException("Invalid LZMA literal history");
+    if (distance < 0 || distance >= position) {
+      throw new IOException(getAppContext().getString(R.string.error_lzma_literal_history));
+    }
     return output[position - distance - 1] & 0xff;
   }
 
@@ -156,7 +162,7 @@ final class Lzma {
       this.input = input;
       position = start;
       end = start + count;
-      if (nextByte() != 0) throw new IOException("Invalid LZMA range header");
+      if (nextByte() != 0) throw new IOException(getAppContext().getString(R.string.error_lzma_range_header));
       for (int i = 0; i < 4; i++) code = (code << 8) | nextByte();
     }
 
@@ -219,7 +225,7 @@ final class Lzma {
     }
 
     private int nextByte() throws IOException {
-      if (position == end) throw new EOFException("Truncated LZMA hunk");
+      if (position == end) throw new EOFException(getAppContext().getString(R.string.error_lzma_hunk_truncated));
       return input[position++] & 0xff;
     }
   }

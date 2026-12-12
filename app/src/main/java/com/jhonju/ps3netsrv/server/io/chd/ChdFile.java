@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
@@ -8,6 +9,8 @@ import com.jhonju.ps3netsrv.server.utils.FileLogger;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** A read-only NETISO view over a CHD or its generated cuesheet. */
 public final class ChdFile implements IFile {
@@ -44,7 +47,7 @@ public final class ChdFile implements IFile {
           if (source != file) source.close();
         }
       } catch (IOException | SecurityException e) {
-        FileLogger.logWarning("Unable to read CHD metadata for " + file.getName(), e);
+        FileLogger.logWarning(getAppContext().getString(R.string.error_read_chd_metadata, file.getName()), e);
       }
     }
     return file.length();
@@ -89,9 +92,9 @@ public final class ChdFile implements IFile {
 
   @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
-    if (closed) throw new IOException("CHD file is closed");
+    if (closed) throw new IOException(getAppContext().getString(R.string.error_chd_closed));
     if (offset < 0 || length < 0 || offset > buffer.length - length) throw new IndexOutOfBoundsException();
-    if (position < 0) throw new IOException("Negative CHD read position");
+    if (position < 0) throw new IOException(getAppContext().getString(R.string.error_chd_read_position));
     if (length == 0) return 0;
     if (position >= length()) return -1;
     int count = (int) Math.min(length, length() - position);
@@ -174,6 +177,8 @@ public final class ChdFile implements IFile {
   @Override public IFile findFile(String name) { return null; }
   @Override public IFile[] listFiles() { return null; }
   @Override public String[] list() { return null; }
-  @Override public void write(byte[] buffer) throws IOException { throw new IOException("CHD is read-only"); }
+  @Override public void write(byte[] buffer) throws IOException {
+    throw new IOException(getAppContext().getString(R.string.error_chd_read_only));
+  }
 
 }

@@ -332,7 +332,7 @@ public class SettingsActivity extends AppCompatActivity {
                             : Intent.FLAG_GRANT_READ_URI_PERMISSION);
             viewModel.addFolder(folder.toString());
         } catch (SecurityException e) {
-            Log.w("SettingsActivity", "Could not retain folder permission", e);
+            Log.w("SettingsActivity", getString(R.string.error_retain_folder_permission), e);
             showMessage(btnSelectFolder, getString(R.string.read_external_permission_error));
         }
     }
@@ -354,7 +354,7 @@ public class SettingsActivity extends AppCompatActivity {
             try {
                 resolver.releasePersistableUriPermission(folder, modes);
             } catch (SecurityException e) {
-                Log.w("SettingsActivity", "Could not release removed folder permission", e);
+                Log.w("SettingsActivity", getString(R.string.error_release_folder_permission), e);
             }
         }
     }

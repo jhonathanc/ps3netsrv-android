@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.text.TextUtils;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
@@ -53,9 +54,14 @@ public class PS3NetService extends Service {
   private WifiManager.WifiLock wifiLock;
 
   private final Thread.UncaughtExceptionHandler exceptionHandler = (thread, throwable) -> {
-    FileLogger.logError("Server error", throwable);
-    mainHandler.post(() -> Toast.makeText(getApplicationContext(),
-        LocaleHelper.onAttach(this).getString(R.string.error_occurred, throwable.getMessage()), Toast.LENGTH_LONG).show());
+    FileLogger.logError(PS3NetSrvApp.getAppContext().getString(R.string.error_server), throwable);
+    mainHandler.post(() -> {
+      Context localized = LocaleHelper.onAttach(this);
+      String detail = throwable.getLocalizedMessage();
+      String message = TextUtils.isEmpty(detail) ? localized.getString(R.string.error_unexpected)
+          : localized.getString(R.string.error_occurred, detail);
+      Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
+    });
   };
 
   public static LiveData<ServerState> getState() {
@@ -159,7 +165,7 @@ public class PS3NetService extends Service {
         available = NetworkUtils.hasLocalAddress(this);
       } catch (SocketException | RuntimeException e) {
         detector.skipObservation();
-        FileLogger.logWarning("Could not check the server's local network", e);
+        FileLogger.logWarning(PS3NetSrvApp.getAppContext().getString(R.string.error_check_local_network), e);
         return;
       }
       if (detector.observe(available)) {

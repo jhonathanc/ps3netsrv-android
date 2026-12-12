@@ -8,6 +8,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.net.InetAddress;
@@ -17,6 +18,8 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Set;
 
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
+
 public final class NetworkUtils {
   private NetworkUtils() {}
 
@@ -25,7 +28,7 @@ public final class NetworkUtils {
     try {
       collectLocalAddresses(context, addresses);
     } catch (SocketException e) {
-      FileLogger.logWarning("Unable to find local network interfaces", e);
+      FileLogger.logWarning(getAppContext().getString(R.string.error_find_network_interfaces), e);
     }
     return addresses;
   }

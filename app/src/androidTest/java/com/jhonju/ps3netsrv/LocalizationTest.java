@@ -34,12 +34,22 @@ public class LocalizationTest {
             String[] expectedSave = {"Salva", "Save", "Guardar", "Salvar", "保存", "Simpen"};
             String[] expectedStart = {"Avvia server", "Start server", "Iniciar servidor",
                     "Iniciar servidor", "サーバー起動", "Wiwiti server"};
+            String[] expectedPortError = {
+                    "Impossibile avviare il server sulla porta 38008",
+                    "Failed to start the server on port 38008",
+                    "No se pudo iniciar el servidor en el puerto 38008",
+                    "Não foi possível iniciar o servidor na porta 38008",
+                    "ポート 38008 でぃサーバー起動ゆーさびらん",
+                    "Ora bisa miwiti server ing port 38008"
+            };
             for (Language language : Language.values()) {
                 Context localized = LocaleHelper.setLocale(app, language.getCode());
                 int index = language.getIndex();
                 assertEquals(expectedSave[index], localized.getString(R.string.save));
                 assertEquals(expectedSave[index], activeServerContext.getString(R.string.save));
                 assertEquals(expectedStart[index], localized.getString(R.string.start_server));
+                assertEquals(expectedPortError[index],
+                        activeServerContext.getString(R.string.error_start_server_port, 38008));
                 assertEquals(language.getCode(), LocaleHelper.getLanguage(localized));
                 assertEquals(6, localized.getResources().getStringArray(R.array.languages).length);
                 String running = localized.getString(R.string.server_running, "192.0.2.1", 38008, "/games");

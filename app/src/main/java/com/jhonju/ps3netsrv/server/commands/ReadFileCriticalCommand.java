@@ -20,7 +20,7 @@ public class ReadFileCriticalCommand extends ReadFileCommand {
     // The wire length is uint32; requests larger than the buffer are streamed.
     long remaining = numBytes & 0xffffffffL;
     if (offset < 0 || offset > Long.MAX_VALUE - remaining) {
-      throw new IOException("Invalid critical read offset");
+      throw new IOException(ctx.getAndroidContext().getString(R.string.error_critical_read_offset));
     }
     java.util.Set<IFile> files = ctx.getFile();
     if (files == null || files.isEmpty()) {

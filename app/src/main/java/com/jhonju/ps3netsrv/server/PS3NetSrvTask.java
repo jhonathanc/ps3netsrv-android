@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.enums.EListType;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -92,7 +93,7 @@ public class PS3NetSrvTask implements Runnable {
     try {
       clientSocket.close();
     } catch (IOException e) {
-      FileLogger.logWarning("Error closing socket", e);
+      FileLogger.logWarning(androidContext.getString(R.string.error_close_socket), e);
     } finally {
       clientSocket = null;
     }
@@ -134,11 +135,10 @@ public class PS3NetSrvTask implements Runnable {
           }
 
           if (!allowIncomingConnection(hostAddress)) {
-            FileLogger.logWarning("Incoming connection blocked from IP: " + hostAddress +
-                " (Filter type: " + listType + ")");
+            FileLogger.logWarning(
+                androidContext.getString(R.string.error_connection_filtered, hostAddress, listType));
             exceptionHandler.uncaughtException(null, new PS3NetSrvException(
-                this.androidContext.getString(
-                    com.jhonju.ps3netsrv.R.string.error_blocked_connection, hostAddress)));
+                androidContext.getString(R.string.error_blocked_connection, hostAddress)));
             closeSocket(clientSocket);
             continue;
           }
@@ -147,7 +147,7 @@ public class PS3NetSrvTask implements Runnable {
             // Healthy mounts may sit idle. Let TCP detect an unreachable peer without timing out idle reads.
             clientSocket.setKeepAlive(true);
           } catch (SocketException e) {
-            FileLogger.logWarning("Could not enable TCP keepalive for " + hostAddress, e);
+            FileLogger.logWarning(androidContext.getString(R.string.error_enable_keepalive, hostAddress), e);
           }
           synchronized (this) {
             if (!isRunning) {
@@ -155,7 +155,8 @@ public class PS3NetSrvTask implements Runnable {
               break;
             }
             if (maxConnections > 0 && clients.size() >= maxConnections) {
-              FileLogger.logWarning("Connection limit reached (" + maxConnections + "). Rejecting " + hostAddress);
+              FileLogger.logWarning(
+                  androidContext.getString(R.string.error_connection_limit_for_client, hostAddress, maxConnections));
               closeSocket(clientSocket);
               continue;
             }
@@ -167,16 +168,18 @@ public class PS3NetSrvTask implements Runnable {
           }
         } catch (IOException e) {
           if (isRunning) {
-            FileLogger.logError("Error accepting client connection", e);
-            exceptionHandler.uncaughtException(null, e);
+            String message = androidContext.getString(R.string.error_accept_connection);
+            FileLogger.logError(message, e);
+            exceptionHandler.uncaughtException(null, new PS3NetSrvException(message, e));
           }
           break;
         }
       }
     } catch (IOException e) {
       if (isRunning) {
-        FileLogger.logError("Failed to start server on port " + port, e);
-        exceptionHandler.uncaughtException(null, e);
+        String message = androidContext.getString(R.string.error_start_server_port, port);
+        FileLogger.logError(message, e);
+        exceptionHandler.uncaughtException(null, new PS3NetSrvException(message, e));
       }
     } finally {
       shutdown();
@@ -229,7 +232,7 @@ public class PS3NetSrvTask implements Runnable {
         FileLogger.logInfo("PS3NetSrv server socket closed");
       }
     } catch (IOException e) {
-      FileLogger.logError("Error closing server socket", e);
+      FileLogger.logError(androidContext.getString(R.string.error_close_server_socket), e);
     } finally {
       serverSocket = null;
       for (ContextHandler client : clients) client.shutdown();

@@ -77,7 +77,7 @@ public class OpenFileCommand extends FileCommand {
     if (virtualIsoPs3Mode != null || (isGamesFolder && file.isDirectory())) {
       try {
         if (!file.isDirectory()) {
-          throw new IOException("Virtual ISO source must be a directory");
+          throw new IOException(ctx.getAndroidContext().getString(R.string.error_virtual_iso_source_not_directory));
         }
         file = new VirtualIsoFile(file, ctx.getAndroidContext(), virtualIsoPs3Mode);
       } catch (IOException e) {
@@ -106,7 +106,7 @@ public class OpenFileCommand extends FileCommand {
           file = ChdFile.open(file);
         } catch (IOException | SecurityException e) {
           Context.closeFile(file);
-          FileLogger.logError("Unable to open CHD image " + path, e);
+          FileLogger.logError(ctx.getAndroidContext().getString(R.string.error_open_chd, path), e);
           send(new OpenFileResult());
           throw new PS3NetSrvException(e.getMessage());
         }

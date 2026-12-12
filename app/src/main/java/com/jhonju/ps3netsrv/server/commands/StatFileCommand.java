@@ -9,6 +9,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
@@ -77,7 +78,7 @@ public class StatFileCommand extends FileCommand {
             length = ChdFile.hasExtension(file.getName()) && file.isFile()
                 ? ChdFile.decodedLength(file) : file.length();
           } catch (IOException | SecurityException e) {
-            FileLogger.logWarning("Unable to stat " + requestedPath, e);
+            FileLogger.logWarning(ctx.getAndroidContext().getString(R.string.error_stat_file, requestedPath), e);
             send(new StatFileResult());
             return;
           }

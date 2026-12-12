@@ -1,10 +1,13 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.io.IFile;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** Resolves hunk offsets and decodes a single hunk at a time. */
 final class Hunks implements Closeable {
@@ -39,7 +42,7 @@ final class Hunks implements Closeable {
     fileSize = file.storageLength();
     if (layout.codecs[0] == 0) {
       if ((long) layout.hunkCount * 4 > fileSize - layout.mapOffset) {
-        throw new IOException("Truncated uncompressed CHD map");
+        throw new IOException(getAppContext().getString(R.string.error_chd_raw_map_truncated));
       }
       compressed = new byte[4];
       map = null;
@@ -50,7 +53,9 @@ final class Hunks implements Closeable {
   }
 
   void read(int hunk, byte[] output) throws IOException {
-    if (hunk < 0 || hunk >= layout.hunkCount) throw new IOException("Invalid CHD hunk number");
+    if (hunk < 0 || hunk >= layout.hunkCount) {
+      throw new IOException(getAppContext().getString(R.string.error_chd_hunk_number));
+    }
     if (map == null) {
       Layout.readFully(file, layout.mapOffset + hunk * 4L, compressed, 4);
       long block = number(compressed, 0, 4);
@@ -78,7 +83,7 @@ final class Hunks implements Closeable {
     }
     int crc = 0xffff;
     for (byte value : output) crc = crcByte(crc, value);
-    if (crc != entry.crc) throw new IOException("CHD hunk checksum mismatch");
+    if (crc != entry.crc) throw new IOException(getAppContext().getString(R.string.error_chd_hunk_checksum));
   }
 
   @Override
@@ -107,7 +112,9 @@ final class Hunks implements Closeable {
       int expectedCrc = (int) number(header, 10, 2);
       lengthBits = header[12] & 0xff;
       selfBits = header[13] & 0xff;
-      if (size == 0 || lengthBits > 24 || selfBits > 32) throw new IOException("Invalid CHD map header");
+      if (size == 0 || lengthBits > 24 || selfBits > 32) {
+        throw new IOException(getAppContext().getString(R.string.error_chd_map_header));
+      }
       long mapStart = layout.mapOffset + header.length;
       checkExtent(mapStart, size, fileSize);
       bits = new Bits(new MapBytes(file, mapStart, size), size);
@@ -125,7 +132,7 @@ final class Hunks implements Closeable {
         crc = crcNumber(crc, entry.offset, 6);
         crc = crcNumber(crc, entry.crc, 2);
       }
-      if (crc != expectedCrc) throw new IOException("CHD map checksum mismatch");
+      if (crc != expectedCrc) throw new IOException(getAppContext().getString(R.string.error_chd_map_checksum));
       for (int i = 0; i < page.length; i++) page[i] = new Entry();
     }
 
@@ -142,7 +149,9 @@ final class Hunks implements Closeable {
         } else {
           previous = type;
         }
-        if (repeat > layout.hunkCount - i) throw new IOException("Invalid CHD map type run");
+        if (repeat > layout.hunkCount - i) {
+          throw new IOException(getAppContext().getString(R.string.error_chd_map_type_run));
+        }
         for (int end = i + repeat; i < end; i++) types[i / 2] |= previous << ((i & 1) * 4);
       }
     }
@@ -150,21 +159,27 @@ final class Hunks implements Closeable {
     private void readEntry(int hunk, Entry entry) throws IOException {
       int type = (types[hunk / 2] >>> ((hunk & 1) * 4)) & 15;
       if (type <= RAW) {
-        if (type < RAW && layout.codecs[type] == 0) throw new IOException("Missing CHD hunk codec");
+        if (type < RAW && layout.codecs[type] == 0) {
+          throw new IOException(getAppContext().getString(R.string.error_chd_hunk_codec_missing));
+        }
         int length = type == RAW ? layout.hunkBytes : bits.read(lengthBits);
-        if (length == 0 || length > layout.hunkBytes) throw new IOException("Invalid CHD hunk length");
+        if (length == 0 || length > layout.hunkBytes) {
+          throw new IOException(getAppContext().getString(R.string.error_chd_hunk_length));
+        }
         checkExtent(nextOffset, length, fileSize);
         entry.set(type, nextOffset, length, bits.read(16));
         nextOffset += length;
       } else if (type == SELF || type == SELF_PREVIOUS || type == SELF_NEXT) {
         if (type == SELF) previousSelf = bits.read(selfBits);
         if (type == SELF_NEXT) previousSelf++;
-        if (previousSelf < 0 || previousSelf >= hunk) throw new IOException("Invalid CHD hunk reference");
+        if (previousSelf < 0 || previousSelf >= hunk) {
+          throw new IOException(getAppContext().getString(R.string.error_chd_hunk_reference));
+        }
         entry.set(SELF, previousSelf, 0, 0);
       } else if (type == PARENT || (type >= 11 && type <= 13)) {
-        throw new IOException("CHD hunk requires a parent image");
+        throw new IOException(getAppContext().getString(R.string.error_chd_hunk_requires_parent));
       } else {
-        throw new IOException("Invalid CHD hunk type");
+        throw new IOException(getAppContext().getString(R.string.error_chd_hunk_type));
       }
     }
 
@@ -236,7 +251,9 @@ final class Hunks implements Closeable {
   }
 
   private static void checkExtent(long offset, long size, long fileSize) throws IOException {
-    if (offset < 124 || offset > fileSize || size > fileSize - offset) throw new IOException("Invalid CHD file extent");
+    if (offset < 124 || offset > fileSize || size > fileSize - offset) {
+      throw new IOException(getAppContext().getString(R.string.error_chd_file_extent));
+    }
   }
 
   private static long number(byte[] buffer, int offset, int count) {

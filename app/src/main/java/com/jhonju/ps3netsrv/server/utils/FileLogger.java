@@ -2,6 +2,7 @@ package com.jhonju.ps3netsrv.server.utils;
 
 import android.util.Log;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 
 import java.io.File;
@@ -16,6 +17,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 public class FileLogger {
 
@@ -122,7 +125,7 @@ public class FileLogger {
     try (FileOutputStream out = new FileOutputStream(logFile, append)) {
       out.write(record);
     } catch (IOException e) {
-      Log.e("FileLogger", "Failed to write to " + fileName, e);
+      Log.e("FileLogger", getAppContext().getString(R.string.error_write_log, fileName), e);
     }
   }
 
@@ -157,10 +160,10 @@ public class FileLogger {
           while ((length = in.read(buffer)) != -1) out.write(buffer, 0, length);
         }
         if (!temporary.renameTo(destination) || !source.delete()) {
-          Log.w("FileLogger", "Could not move legacy log " + source);
+          Log.w("FileLogger", getAppContext().getString(R.string.error_move_legacy_log, source));
         }
       } catch (IOException e) {
-        Log.w("FileLogger", "Could not move legacy log " + source, e);
+        Log.w("FileLogger", getAppContext().getString(R.string.error_move_legacy_log, source), e);
       } finally {
         if (temporary != null) temporary.delete();
       }

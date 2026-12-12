@@ -8,6 +8,7 @@ import androidx.multidex.MultiDexApplication;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.jhonju.ps3netsrv.app.PS3NetSrvApp;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
 import com.jhonju.ps3netsrv.server.io.IFile;
 
@@ -68,7 +69,7 @@ public class DesugaringCompatibilityTest {
                 file.read(new byte[1], 0);
                 fail("Closed files must reject reads");
             } catch (IOException expected) {
-                assertEquals("File is closed", expected.getMessage());
+                assertEquals(PS3NetSrvApp.getAppContext().getString(R.string.error_file_closed), expected.getMessage());
             }
         } finally {
             assertTrue(path.delete());

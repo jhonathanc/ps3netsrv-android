@@ -2,6 +2,7 @@ package com.jhonju.ps3netsrv.server.io;
 
 import android.content.Context;
 
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DKEY_EXT;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.DOT_STR;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.ISO_EXTENSION;
@@ -12,6 +13,7 @@ import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.READ_ONLY_MODE;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.REDKEY_FOLDER_NAME;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.SECTOR_SIZE;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.enums.EEncryptionType;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -82,7 +84,9 @@ public class FileCustom implements IFile {
     this.treeRoot = treeRoot;
     this.openContent = openContent;
     this.androidContext = androidContext;
-    if (openContent && !isTreePath(file)) throw new IOException("File is outside the mounted directory");
+    if (openContent && !isTreePath(file)) {
+      throw new IOException(getAppContext().getString(R.string.error_file_outside_mount));
+    }
     byte[] encryptionKey = null;
     EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
     RandomAccessFile randomAccessFile = null;
@@ -256,7 +260,7 @@ public class FileCustom implements IFile {
         try {
           if (!isTreePath(part) || !part.isFile()) break;
         } catch (IOException e) {
-          FileLogger.logWarning("Could not inspect ISO part", e);
+          FileLogger.logWarning(getAppContext().getString(R.string.error_inspect_iso_part), e);
           break;
         }
         size += part.length();
@@ -271,7 +275,9 @@ public class FileCustom implements IFile {
 
   @Override
   public IFile[] listFiles() throws IOException {
-    if (!isTreePath(file)) throw new IOException("Directory is outside the mounted tree");
+    if (!isTreePath(file)) {
+      throw new IOException(getAppContext().getString(R.string.error_directory_outside_mount));
+    }
     File[] children = file.listFiles();
     if (children == null) return null;
     List<IFile> files = new ArrayList<>(children.length);
@@ -319,12 +325,14 @@ public class FileCustom implements IFile {
 
   @Override
   public int read(byte[] buffer, int offset, int length, long position) throws IOException {
-    if (closed) throw new IOException("File is closed");
+    if (closed) throw new IOException(getAppContext().getString(R.string.error_file_closed));
     if (!openContent) {
       if (openedFile == null) openedFile = new FileCustom(file, true, treeRoot, androidContext);
       return openedFile.read(buffer, offset, length, position);
     }
-    if (randomAccessFile == null) throw new IOException("Not a regular file");
+    if (randomAccessFile == null) {
+      throw new IOException(getAppContext().getString(R.string.error_not_regular_file));
+    }
     if (isMultipart) {
       return readMultipart(buffer, offset, length, position);
     }
@@ -399,7 +407,7 @@ public class FileCustom implements IFile {
       try {
         handle.close();
       } catch (IOException e) {
-        FileLogger.logWarning("Error closing partially opened file", e);
+        FileLogger.logWarning(getAppContext().getString(R.string.error_close_partial_file), e);
       }
     }
   }
@@ -407,11 +415,13 @@ public class FileCustom implements IFile {
   @Override
   public OutputStream openForWrite(String name) throws IOException {
     IFile.requireChildName(name);
-    if (!file.isDirectory()) throw new IOException("Write destination is not a directory");
+    if (!file.isDirectory()) {
+      throw new IOException(getAppContext().getString(R.string.error_write_destination_not_directory));
+    }
     File parent = file.getCanonicalFile();
     File child = new File(parent, name);
     if (!child.getCanonicalFile().equals(child) || (child.exists() && !child.isFile())) {
-      throw new IOException("Write destination is not a regular child file");
+      throw new IOException(getAppContext().getString(R.string.error_write_destination_not_regular_child));
     }
     return new FileOutputStream(child);
   }

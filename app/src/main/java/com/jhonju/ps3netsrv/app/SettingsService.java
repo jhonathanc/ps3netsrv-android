@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class SettingsService {
+  private static final int MIN_PORT = 1024;
+  private static final int MAX_PORT = 65535;
   private static final String settings = "settings";
   private static final String FILTER_MODE_KEY = "filter_mode";
   private static final String FILTER_NONE = "none";
@@ -144,7 +146,8 @@ public class SettingsService {
 
   public static void setPort(int port) {
     if (!isValidPort(port)) {
-      throw new IllegalArgumentException("Port must be between 1024 and 65535");
+      throw new IllegalArgumentException(
+          PS3NetSrvApp.getAppContext().getString(R.string.error_port_range, MIN_PORT, MAX_PORT));
     }
     cachedPort = port;
     SharedPreferences.Editor editor = spPort.edit();
@@ -153,7 +156,7 @@ public class SettingsService {
   }
 
   public static boolean isValidPort(int port) {
-    return port >= 1024 && port <= 65535;
+    return port >= MIN_PORT && port <= MAX_PORT;
   }
 
   public static List<String> getFolders() {

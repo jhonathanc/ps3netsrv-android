@@ -1,5 +1,6 @@
 package com.jhonju.ps3netsrv.server.io.chd;
 
+import com.jhonju.ps3netsrv.R;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.io.IFile;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
@@ -9,6 +10,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
+
+import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 
 /** Resolves physical and generated PS1 cuesheets in shared-root order. */
 public final class Cuesheet {
@@ -54,7 +57,7 @@ public final class Cuesheet {
         generated = ChdFile.openCue(image, cueName);
         if (generated != null) return Collections.singleton(generated);
       } catch (IOException | SecurityException e) {
-        FileLogger.logWarning("Unable to resolve CHD cuesheet for " + path, e);
+        FileLogger.logWarning(getAppContext().getString(R.string.error_resolve_chd_cue, path), e);
       } finally {
         if (generated == null) Context.closeFile(image);
       }

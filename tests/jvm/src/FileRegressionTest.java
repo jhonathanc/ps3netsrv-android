@@ -293,6 +293,43 @@ public class FileRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO closes every cached payload handle");
   }
 
+  static void virtualMultipartShortReads(Path base) throws Exception {
+    Path root = directory(base, "virtual-short-parts");
+    byte[][] parts = {{}, {11, 22}, {}, {33, 44}, {}};
+    IFile[] files = new IFile[parts.length];
+    int[] sizeQueries = {0};
+    for (int index = 0; index < parts.length; ++index) {
+      Path part = root.resolve(String.format(Locale.ROOT, "split.bin.666%02d", index));
+      Files.write(part, parts[index]);
+      files[index] = new FileCustom(part.toFile()) {
+        @Override public long length() {
+          sizeQueries[0]++;
+          return super.length();
+        }
+
+        @Override public IFile openReadHandle() { return this; }
+
+        @Override public int read(byte[] buffer, int offset, int length, long position) throws IOException {
+          return super.read(buffer, offset, Math.min(1, length), position);
+        }
+      };
+    }
+    try (FileCustom source = new FileCustom(root.toFile()) {
+      @Override public FileCustom scopedToTree() { return this; }
+      @Override public IFile[] listFiles() { return files.clone(); }
+    }; VirtualIsoFile iso = new VirtualIsoFile(source, new android.content.Context(), false)) {
+      List<?> entries = (List<?>) field(iso, "allFiles");
+      long offset = (Long) field(entries.get(0), "startOffset");
+      int mountQueries = sizeQueries[0];
+      byte[] output = new byte[5];
+      check(iso.read(output, offset) == output.length && Arrays.equals(output, new byte[]{11, 22, 33, 44, 0}),
+          "virtual multipart reads short chunks across empty parts and pads the last sector");
+      check(iso.read(output, 1, 2, offset + 2) == 2 && output[1] == 33 && output[2] == 44,
+          "virtual multipart can start exactly at a part boundary");
+      check(sizeQueries[0] == mountQueries, "virtual multipart does not query part lengths during reads");
+    }
+  }
+
   static void virtualIsoWithoutSafSize(Path base) throws Exception {
     Path root = directory(base, "virtual-saf-without-sizes");
     byte[] payload = {9, 8, 7};
@@ -441,6 +478,7 @@ public class FileRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     safLookupListsEachDirectoryOnce(base);
     virtualDirectoryMounts(base);
+    virtualMultipartShortReads(base);
     virtualIsoWithoutSafSize(base);
     longVirtualNames(base);
     virtualIsoReadHandles(base);

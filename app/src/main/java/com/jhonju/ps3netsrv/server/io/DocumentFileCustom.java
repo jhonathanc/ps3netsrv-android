@@ -23,8 +23,8 @@ import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.R;
-import com.jhonju.ps3netsrv.server.enums.EEncryptionType;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
+import com.jhonju.ps3netsrv.server.utils.BinaryUtils.SectorDecryptor;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.FileInputStream;
@@ -42,22 +42,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import javax.crypto.spec.SecretKeySpec;
-
 public class DocumentFileCustom implements IFile {
 
   public final DocumentFile documentFile;
-  private SecretKeySpec decryptionKey;
-  private EEncryptionType encryptionType;
+  private SectorDecryptor decryptor;
   private final ContentResolver contentResolver;
   private ParcelFileDescriptor pfd;
   private FileInputStream fis;
   private FileChannel fileChannel;
   private PS3RegionInfo[] regionInfos;
-  private final byte[] iv = new byte[16];
 
   private String cachedName;
-  private Long cachedSize;
+  private final Long cachedSize;
   private Boolean cachedIsDir;
   private boolean isInitialized = false;
   private boolean closed;
@@ -117,7 +113,6 @@ public class DocumentFileCustom implements IFile {
       return;
 
     byte[] encryptionKey = null;
-    EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
     PS3RegionInfo[] regions = null;
     byte[] sec0sec1 = null;
 
@@ -156,14 +151,9 @@ public class DocumentFileCustom implements IFile {
 
           // First try to get Redump key from external .dkey file
           encryptionKey = isInPS3ISOFolder ? getRedumpKey(parent, fileName) : null;
-          if (encryptionKey != null) {
-            detectedEncryptionType = EEncryptionType.REDUMP;
-          } else if (BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
+          if (encryptionKey == null && BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
             // If no Redump key, check for 3k3y watermark and extract key if found
             encryptionKey = BinaryUtils.convertD1ToKey(sec0sec1);
-            if (encryptionKey != null) {
-              detectedEncryptionType = EEncryptionType._3K3Y;
-            }
           }
 
           // Parse region info from sec0sec1 if we have encryption
@@ -173,14 +163,8 @@ public class DocumentFileCustom implements IFile {
         }
       }
 
-      if (encryptionKey != null) {
-        this.decryptionKey = new SecretKeySpec(encryptionKey, "AES");
-        this.encryptionType = detectedEncryptionType;
-      } else {
-        this.decryptionKey = null;
-        this.encryptionType = EEncryptionType.NONE;
-      }
-      this.regionInfos = regions != null ? regions : new PS3RegionInfo[0];
+      this.decryptor = encryptionKey == null ? null : new SectorDecryptor(encryptionKey);
+      this.regionInfos = regions;
       this.isInitialized = true;
     } catch (IOException | RuntimeException | Error e) {
       close();
@@ -201,7 +185,7 @@ public class DocumentFileCustom implements IFile {
     partChannels[0] = fileChannel;
     partPfds[0] = pfd;
     partStreams[0] = fis;
-    partSize = documentFile.length();
+    partSize = mountedStorageLength();
     partCount = 1;
     totalSize = partSize;
 
@@ -228,16 +212,13 @@ public class DocumentFileCustom implements IFile {
         partPfds[i] = partPfd;
         partStreams[i] = partFis;
         partChannels[i] = partChannel;
-        totalSize += partDoc.storageLength();
+        totalSize += partDoc.mountedStorageLength();
         partCount++;
       } catch (IOException e) {
         FileLogger.logError(androidContext.getString(R.string.error_open_iso_part, partName), e);
         break;
       }
     }
-
-    // Update cached size to reflect total multipart size
-    cachedSize = totalSize;
   }
 
   private byte[] getRedumpKey(DocumentFileCustom parent, String fileName) throws IOException {
@@ -353,8 +334,9 @@ public class DocumentFileCustom implements IFile {
         // A single document preserves the full grant URI. Track its parent explicitly for related files.
         DocumentFile document = DocumentFile.fromSingleUri(androidContext, uri);
         boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+        Long size = cursor.isNull(3) ? null : cursor.getLong(3);
         DocumentFileCustom child = new DocumentFileCustom(document, contentResolver, androidContext, name,
-            cursor.getLong(3), directory, this);
+            size, directory, this);
         byName.putIfAbsent(name, child);
         children.add(child);
       }
@@ -383,21 +365,21 @@ public class DocumentFileCustom implements IFile {
     String name = getName();
     if (!isInitialized && isFile() && name != null
         && name.toLowerCase(Locale.US).endsWith(MULTIPART_ISO_SUFFIX)) {
-      long size = mountedParent == null ? documentFile.length() : cachedSize;
+      long size = mountedStorageLength();
       DocumentFileCustom parent = getParentDocument();
       if (parent != null) {
         String base = name.substring(0, name.length() - 1);
         for (int i = 1; i < MAX_ISO_PARTS; i++) {
           DocumentFileCustom part = parent.findRelatedDocument(base + i);
           if (part == null || !part.isFile()) break;
-          size += part.mountedParent == null ? part.storageLength() : part.cachedSize;
+          size += part.mountedStorageLength();
         }
       }
       return size;
     }
-    if (cachedSize != null)
+    if (cachedSize != null && (mountedParent == null || cachedSize >= 0))
       return cachedSize;
-    return documentFile.length();
+    return storageLength();
   }
 
   @Override
@@ -416,6 +398,11 @@ public class DocumentFileCustom implements IFile {
   @Override
   public long storageLength() {
     return documentFile.length();
+  }
+
+  private long mountedStorageLength() {
+    // The mount snapshot stores the physical length, even for the first part of a split ISO.
+    return mountedParent != null && cachedSize != null && cachedSize >= 0 ? cachedSize : storageLength();
   }
 
   @Override
@@ -452,7 +439,7 @@ public class DocumentFileCustom implements IFile {
 
   @Override
   public IFile openReadHandle() {
-    return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), storageLength(),
+    return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), mountedStorageLength(),
         isDirectory(), mountedParent);
   }
 
@@ -467,11 +454,11 @@ public class DocumentFileCustom implements IFile {
     }
 
     if (fileChannel == null) throw new IOException(androidContext.getString(R.string.error_not_regular_document));
-    if (encryptionType == EEncryptionType.NONE) {
+    if (decryptor == null) {
       return readRaw(buffer, offset, length, position);
     }
-    return BinaryUtils.readEncryptedIso(this::readRaw, fileChannel.size(), decryptionKey,
-        iv, regionInfos, buffer, offset, length, position);
+    return BinaryUtils.readEncryptedIso(this::readRaw, fileChannel.size(), decryptor,
+        regionInfos, buffer, offset, length, position);
   }
 
   private int readRaw(byte[] buffer, int offset, int length, long position) throws IOException {

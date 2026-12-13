@@ -147,8 +147,8 @@ public class BinaryUtils {
     int read(byte[] buffer, int offset, int length, long position) throws IOException;
   }
 
-  public static int readEncryptedIso(PositionedRead source, long fileSize, SecretKeySpec key,
-      byte[] iv, PS3RegionInfo[] regions, byte[] target, int offset, int length, long position)
+  public static int readEncryptedIso(PositionedRead source, long fileSize, SectorDecryptor decryptor,
+      PS3RegionInfo[] regions, byte[] target, int offset, int length, long position)
       throws IOException {
     if (position < 0) throw new IOException(getAppContext().getString(R.string.error_iso_read_position));
     if (length == 0) return 0;
@@ -157,7 +157,6 @@ public class BinaryUtils {
     int available = (int) Math.min(length, fileSize - position);
     int remaining = available;
     int nextRegion = 0;
-    byte[] sector = null;
     while (remaining > 0) {
       while (nextRegion < regions.length && position > regions[nextRegion].getLastAddress()) {
         nextRegion++;
@@ -170,15 +169,12 @@ public class BinaryUtils {
       } else {
         int inSector = (int) (position % SECTOR_SIZE);
         if (inSector != 0 || count < SECTOR_SIZE) {
-          if (sector == null) sector = new byte[SECTOR_SIZE];
-          readFully(source, sector, 0, SECTOR_SIZE, position - inSector);
-          decryptData(key, iv, sector, 0, 1, position / SECTOR_SIZE);
           count = Math.min(count, SECTOR_SIZE - inSector);
-          System.arraycopy(sector, inSector, target, offset, count);
+          decryptor.readPartialSector(source, target, offset, count, position, inSector);
         } else {
           count -= count % SECTOR_SIZE;
           readFully(source, target, offset, count, position);
-          decryptData(key, iv, target, offset, count / SECTOR_SIZE, position / SECTOR_SIZE);
+          decryptor.decryptSectors(target, offset, count / SECTOR_SIZE, position / SECTOR_SIZE);
         }
       }
       remaining -= count;
@@ -199,32 +195,48 @@ public class BinaryUtils {
     }
   }
 
-  public static void decryptData(SecretKeySpec key, byte[] iv, byte[] data, int dataOffset, int sectorCount,
-      long startLBA)
-      throws IOException {
-    try {
-      Cipher cipher = Cipher.getInstance("AES/CBC/NoPadding");
+  /** Reuse the cipher for reads from one opened encrypted ISO. */
+  public static final class SectorDecryptor {
+    private final SecretKeySpec key;
+    private final ByteBuffer iv = ByteBuffer.allocate(16);
+    private final byte[] encryptedSector = new byte[SECTOR_SIZE];
+    private final byte[] decryptedSector = new byte[SECTOR_SIZE];
+    private Cipher cipher;
+
+    public SectorDecryptor(byte[] key) {
+      this.key = new SecretKeySpec(key, "AES");
+    }
+
+    private synchronized void decryptSectors(byte[] data, int dataOffset, int sectorCount, long startLba)
+        throws IOException {
       for (int i = 0; i < sectorCount; ++i) {
-        IvParameterSpec ivParams = new IvParameterSpec(resetIV(iv, startLBA + i));
-        cipher.init(Cipher.DECRYPT_MODE, key, ivParams);
-        int offset = dataOffset + (SECTOR_SIZE * i);
-        byte[] decryptedSector = cipher.doFinal(data, offset, SECTOR_SIZE);
+        int offset = dataOffset + SECTOR_SIZE * i;
+        // Limit native providers to sector-sized arrays. Separate buffers avoid overlap copies.
+        System.arraycopy(data, offset, encryptedSector, 0, SECTOR_SIZE);
+        decryptSector(startLba + i);
         System.arraycopy(decryptedSector, 0, data, offset, SECTOR_SIZE);
       }
-    } catch (Exception e) {
-      throw new IOException(e);
     }
-  }
 
-  private static byte[] resetIV(byte[] iv, long lba) {
-    Arrays.fill(iv, (byte) 0);
-    // Use unsigned right shift (>>>) and mask after shift to avoid sign extension
-    // issues
-    iv[12] = (byte) ((lba >>> 24) & 0xFF);
-    iv[13] = (byte) ((lba >>> 16) & 0xFF);
-    iv[14] = (byte) ((lba >>> 8) & 0xFF);
-    iv[15] = (byte) (lba & 0xFF);
-    return iv;
+    private synchronized void readPartialSector(PositionedRead source, byte[] data, int offset, int length,
+        long position, int inSector) throws IOException {
+      readFully(source, encryptedSector, 0, SECTOR_SIZE, position - inSector);
+      decryptSector(position / SECTOR_SIZE);
+      System.arraycopy(decryptedSector, inSector, data, offset, length);
+    }
+
+    private void decryptSector(long lba) throws IOException {
+      try {
+        if (cipher == null) cipher = Cipher.getInstance("AES/CBC/NoPadding");
+        // The IV has twelve zero bytes followed by the sector's 32-bit LBA in big-endian order.
+        iv.putInt(12, (int) lba);
+        cipher.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(iv.array()));
+        cipher.doFinal(encryptedSector, 0, SECTOR_SIZE, decryptedSector, 0);
+      } catch (Exception e) {
+        cipher = null;
+        throw new IOException(e);
+      }
+    }
   }
 
   private static final char[] HEX_ARRAY = "0123456789ABCDEF".toCharArray();

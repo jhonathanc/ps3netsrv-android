@@ -62,6 +62,7 @@ public class VirtualIsoFile implements IFile {
 
   // Multipart file pattern (.66600, .66601, etc.)
   private static final String MULTIPART_SUFFIX_PATTERN = ".66600";
+  private static final int MAX_MULTIPART_FILES = 100;
 
   private final IFile rootFile;
 
@@ -94,9 +95,9 @@ public class VirtualIsoFile implements IFile {
     long startOffset;
     long endOffset;
 
-    // Multipart support - list of file parts
     final List<IFile> fileParts = new ArrayList<>();
-    boolean isMultipart;
+    // Exclusive cumulative offsets for .666xx parts. Null for regular files.
+    long[] partEnds;
 
     // Multi-extent support - number of extent parts for files > 4GB
     int extentParts = 1;
@@ -380,7 +381,6 @@ public class VirtualIsoFile implements IFile {
         fe.sourceName = name;
         fe.size = f.length();
         fe.fileParts.add(f);
-        fe.isMultipart = false;
         dirEntry.files.add(fe);
       }
     }
@@ -435,15 +435,13 @@ public class VirtualIsoFile implements IFile {
     FileEntry fe = new FileEntry();
     fe.name = primaryName(baseName);
     fe.sourceName = baseName;
-    fe.isMultipart = true;
-    fe.size = 0;
-
-    // Add first part
+    long[] partEnds = new long[MAX_MULTIPART_FILES];
     fe.fileParts.add(firstPart);
-    fe.size += firstPart.length();
+    fe.size = firstPart.length();
+    partEnds[0] = fe.size;
 
     // Find and add subsequent parts
-    for (int i = 1; i < 100; i++) {
+    for (int i = 1; i < MAX_MULTIPART_FILES; i++) {
       String partName = baseName + String.format(Locale.US, ".666%02d", i);
       IFile part = siblings.get(partName);
       if (part == null || !part.isFile()) {
@@ -451,8 +449,10 @@ public class VirtualIsoFile implements IFile {
       }
       fe.fileParts.add(part);
       fe.size += part.length();
+      partEnds[i] = fe.size;
     }
 
+    fe.partEnds = Arrays.copyOf(partEnds, fe.fileParts.size());
     return fe;
   }
 
@@ -746,7 +746,7 @@ public class VirtualIsoFile implements IFile {
   /** Returns the disc byte offset of a mapped single-file source. */
   protected final long getFileOffset(IFile source) {
     for (FileEntry entry : allFiles) {
-      if (!entry.isMultipart && entry.fileParts.get(0) == source) {
+      if (entry.partEnds == null && entry.fileParts.get(0) == source) {
         return entry.startOffset;
       }
     }
@@ -853,7 +853,7 @@ public class VirtualIsoFile implements IFile {
         int toRead = (int) Math.min(f.endOffset - position, remaining);
 
         int readCount;
-        if (f.isMultipart) {
+        if (f.partEnds != null) {
           readCount = readFromMultipartFile(f, offsetInFile, buffer, bufOffset, toRead);
         } else {
           // Single file - read directly using zero-copy
@@ -891,39 +891,39 @@ public class VirtualIsoFile implements IFile {
   private int readFromMultipartFile(FileEntry f, long offsetInFile, byte[] buffer, int bufOffset, int toRead)
       throws IOException {
     int totalRead = 0;
-    long currentOffset = offsetInFile;
-    int currentBufOffset = bufOffset;
-    int remainingToRead = toRead;
-
-    // Find first part containing the offset
-    long partStartOffset = 0;
-    for (int partIdx = 0; partIdx < f.fileParts.size() && remainingToRead > 0; partIdx++) {
-      IFile part = f.fileParts.get(partIdx);
-      long partSize = part.length();
-      long partEndOffset = partStartOffset + partSize;
-
-      if (currentOffset >= partStartOffset && currentOffset < partEndOffset) {
-        // Read from this part
-        long offsetInPart = currentOffset - partStartOffset;
-        int bytesToReadFromPart = (int) Math.min(partEndOffset - currentOffset, remainingToRead);
-
-        // Direct zero-copy read
-        int readCount = readHandle(part).read(buffer, currentBufOffset, bytesToReadFromPart, offsetInPart);
-
-        if (readCount > 0) {
-          totalRead += readCount;
-          currentOffset += readCount;
-          currentBufOffset += readCount;
-          remainingToRead -= readCount;
-        } else {
-          break; // Read error
-        }
+    int partIdx = findMultipartPart(f.partEnds, offsetInFile);
+    while (partIdx < f.partEnds.length && totalRead < toRead) {
+      long partEnd = f.partEnds[partIdx];
+      if (offsetInFile == partEnd) {
+        partIdx++;
+        continue;
       }
 
-      partStartOffset = partEndOffset;
+      long partStart = partIdx == 0 ? 0 : f.partEnds[partIdx - 1];
+      int count = (int) Math.min(partEnd - offsetInFile, toRead - totalRead);
+      IFile part = readHandle(f.fileParts.get(partIdx));
+      int readCount = part.read(buffer, bufOffset + totalRead, count, offsetInFile - partStart);
+      if (readCount <= 0) break;
+      offsetInFile += readCount;
+      totalRead += readCount;
     }
 
     return totalRead;
+  }
+
+  /** Returns the first part ending after the offset, skipping empty parts. */
+  private static int findMultipartPart(long[] partEnds, long offset) {
+    int low = 0;
+    int high = partEnds.length;
+    while (low < high) {
+      int mid = (low + high) >>> 1;
+      if (offset < partEnds[mid]) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    return low;
   }
 
   private IFile readHandle(IFile source) throws IOException {

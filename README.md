@@ -14,6 +14,7 @@ This is an Android implementation of the `ps3netsrv` server, allowing you to str
 
 - **Digital Media Streaming:** Stream PS3 ISOs and media files over the local network (WebMAN MOD / multiMAN compatible).
 - **Virtual ISO Support:** Stream game folders (JB format) directly as virtual ISOs with ISO 9660 and Joliet metadata.
+- **Network Benchmark:** Measure NETISO disc reads on the PS3 and monitor the corresponding server transfers on Android. See the [Network Benchmark guide](docs/network-benchmark.md).
 - **Multipart ISO Support:** Seamlessly handle split ISO files (e.g., .iso.0, .iso.1) as a single file.
 - **CHD Support:** Stream CHD v5 discs with on-demand decompression in Java.
 - **Multiple Folders:** Support for serving files from multiple directories on your device.

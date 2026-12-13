@@ -743,6 +743,16 @@ public class VirtualIsoFile implements IFile {
     return -1;
   }
 
+  /** Returns the disc byte offset of a mapped single-file source. */
+  protected final long getFileOffset(IFile source) {
+    for (FileEntry entry : allFiles) {
+      if (!entry.isMultipart && entry.fileParts.get(0) == source) {
+        return entry.startOffset;
+      }
+    }
+    throw new IllegalArgumentException("Source is not present in the virtual ISO");
+  }
+
   @Override
   public boolean exists() {
     return true;

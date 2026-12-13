@@ -17,7 +17,7 @@ public class OpenDirCommand extends FileCommand {
     @Override
     public void executeTask() throws PS3NetSrvException, IOException {
         ctx.setDirectories(null);
-        Set<IFile> files = getFile();
+        Set<IFile> files = resolveDirectoryPath(receivePath());
         if (files.isEmpty() || !files.iterator().next().isDirectory()) {
             Context.closeFiles(files);
             send(ERROR_CODE_BYTEARRAY);

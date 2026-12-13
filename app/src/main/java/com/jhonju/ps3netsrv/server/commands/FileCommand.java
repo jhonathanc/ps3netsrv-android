@@ -5,6 +5,8 @@ import android.net.Uri;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.server.Context;
+import com.jhonju.ps3netsrv.app.SettingsService;
+import com.jhonju.ps3netsrv.server.benchmark.BenchmarkDisc;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.io.DocumentFileCustom;
 import com.jhonju.ps3netsrv.server.io.FileCustom;
@@ -107,7 +109,41 @@ public abstract class FileCommand extends AbstractCommand {
       return Cuesheet.resolve(path, ctx.getRootDirectories(), (root, candidate) ->
           firstFile(resolvePath(candidate, false, true, Collections.singleton(root))));
     }
-    return resolvePath(path, false);
+    Set<IFile> files = resolvePath(path, false);
+    return files.isEmpty() ? appendBenchmarkEntry(path, files, false) : files;
+  }
+
+  protected Set<IFile> resolveDirectoryPath(String path) throws IOException {
+    return appendBenchmarkEntry(path, resolvePath(path, false), true);
+  }
+
+  private Set<IFile> appendBenchmarkEntry(String path, Set<IFile> files, boolean directoryLookup) throws IOException {
+    boolean isoPath = BenchmarkDisc.PATH.equals(path);
+    boolean root = path.isEmpty();
+    boolean overlayPath = root || BenchmarkDisc.NETISO_DIRECTORY.equals(path) || (isoPath && !directoryLookup);
+    if (virtualIsoPs3Mode != null || !overlayPath || !SettingsService.isBenchmarkEnabled()) {
+      return files;
+    }
+    try {
+      if (isoPath || root) {
+        // A physical file at PS3ISO takes precedence over the synthetic directory.
+        try (IFile parent = resolveFirstPath(BenchmarkDisc.NETISO_DIRECTORY, false)) {
+          if (parent != null && (root || !parent.isDirectory())) return files;
+        }
+      } else if (!files.isEmpty()) {
+        // Use normal path resolution so case-insensitive providers agree on the advertised name.
+        if (!files.iterator().next().isDirectory()) return files;
+        try (IFile existing = resolveFirstPath(BenchmarkDisc.PATH, false)) {
+          if (existing != null) return files;
+        }
+      }
+      IFile entry = BenchmarkDisc.resolve(ctx.getAndroidContext(), path);
+      if (entry != null) files.add(entry);
+      return files;
+    } catch (IOException | RuntimeException | Error e) {
+      Context.closeFiles(files);
+      throw e;
+    }
   }
 
   private static IFile firstFile(Set<IFile> files) {

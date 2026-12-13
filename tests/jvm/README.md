@@ -58,3 +58,18 @@ Server lifecycle regressions include cancellation before the listener starts,
 occupied-port failure, closing idle accepted clients on stop, immediate port reuse
 and 100 immediate start/stop races. See [service/device validation](../../docs/server-lifecycle.md)
 for screen recreation, background execution and Doze checks.
+
+Benchmark tests traverse the generated ISO metadata, compare deterministic reads
+across extent and buffer boundaries, issue the existing NETISO read commands on two
+real localhost connections, and verify enablement, socket accounting and sample
+math. Their tiny PS3 asset fixtures exist only to test the Java layout.
+
+To validate the actual PS3 assets on a computer with no Android device, build the
+homebrew and serve its disc tree through the production NETISO handlers:
+
+```sh
+python3 tests/jvm/run.py --serve-benchmark ps3-benchmark/build/disc --port 38008
+```
+
+The test host listens on the selected TCP port and offers
+`/PS3ISO/PS3NetSrv Network Benchmark.iso`. Stop it with Ctrl+C.

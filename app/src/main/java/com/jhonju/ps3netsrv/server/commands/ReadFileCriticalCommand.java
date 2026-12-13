@@ -35,6 +35,7 @@ public class ReadFileCriticalCommand extends ReadFileCommand {
     byte[] buffer = ctx.getOutputBuffer();
     long position = offset;
     while (remaining > 0) {
+      long started = ctx.startBenchmarkTransfer();
       int wanted = (int) Math.min(remaining, buffer.length);
       int read = 0;
       while (read < wanted) {
@@ -45,7 +46,7 @@ public class ReadFileCriticalCommand extends ReadFileCommand {
         }
         read += count;
       }
-      os.write(buffer, 0, wanted);
+      ctx.writeFilePayload(os, buffer, position, wanted, started);
       position += wanted;
       remaining -= wanted;
     }

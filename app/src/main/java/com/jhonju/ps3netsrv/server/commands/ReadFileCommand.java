@@ -26,6 +26,7 @@ public class ReadFileCommand extends AbstractCommand {
       send(ERROR_CODE_BYTEARRAY);
       return;
     }
+    long started = ctx.startBenchmarkTransfer();
     final byte[] buffer;
     final int bytesRead;
     try {
@@ -44,7 +45,9 @@ public class ReadFileCommand extends AbstractCommand {
     // Socket failures must reach ContextHandler so the connection is closed.
     OutputStream os = ctx.getOutputStream();
     os.write(BinaryUtils.intToBytesBE(bytesRead));
-    if (bytesRead > 0) os.write(buffer, 0, bytesRead);
+    if (bytesRead > 0) {
+      ctx.writeFilePayload(os, buffer, offset, bytesRead, started);
+    }
     os.flush();
   }
 }

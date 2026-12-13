@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benchmark_title">Pangukuran jaringan</string>
+    <string name="benchmark_enable">Enggo bareng ISO pangukuran</string>
+    <string name="benchmark_unavailable">Sumber daya disk pangukuran ora kasedhiya ing versi iki.</string>
+    <string name="benchmark_hidden">ISO pangukuran didhelikake.</string>
+    <string name="benchmark_hidden_active">ISO didhelikake kanggo pemasangan anyar.</string>
+    <string name="benchmark_start_server">Wiwiti server supaya ISO bisa dienggo bareng.</string>
+    <string name="benchmark_ready">Anyarana dhaptar gim NETISO ing PS3 kanggo masang ISO iki.</string>
+    <string name="benchmark_connections">Sambungan NETISO</string>
+    <string name="benchmark_no_mounts">Durung ana sambungan pangukuran</string>
+    <string name="benchmark_latest_mount">Pilihan otomatis</string>
+    <string name="benchmark_mount_history">Pemasangan NETISO pungkasan</string>
+    <string name="benchmark_mount_open">%1$s · Pemasangan %2$d · Mbukak</string>
+    <string name="benchmark_mount_closed">%1$s · Pemasangan %2$d · Ditutup</string>
+    <string name="benchmark_throughput">Data sing dikirim soket NETISO</string>
+    <string name="benchmark_average">Rata-rata</string>
+    <string name="benchmark_minimum">Paling cilik</string>
+    <string name="benchmark_maximum">Paling gedhe</string>
+    <string name="benchmark_test_data">Data uji</string>
+    <string name="benchmark_mount_data">Struktur disk</string>
+    <string name="benchmark_elapsed">Wektu</string>
+    <string name="benchmark_comparison">Bandhingan karo Blu-ray</string>
+    <string name="benchmark_reference">Blu-ray 2× · 72 Mbps</string>
+    <string name="benchmark_difference">%1$s dibandhing Blu-ray 2×</string>
+    <string name="benchmark_equivalent">Padha karo Blu-ray %1$.2f×</string>
+    <string name="benchmark_comparison_note">Kacepetan diitung saka bait sintetis sing ditampa soket server. PS3 ngukur wacan berkas. Blu-ray 2× iku kacepetan urut nominal 9 MB/s.</string>
+    <string name="benchmark_share">Enggo bareng minangka teks</string>
+    <string name="error_benchmark_assets">Sumber daya disk pangukuran ora ana utawa ora bisa diwaca.</string>
+    <string name="benchmark_sending">Lagi ngirim data uji.</string>
+    <string name="benchmark_mounted">Klien NETISO wis mbukak ISO pangukuran.</string>
+    <string name="benchmark_recent_samples">Sampel pungkasan</string>
+    <plurals name="benchmark_active_count">
+        <item quantity="other">%d sambungan pangukuran mbukak</item>
+    </plurals>
+</resources>

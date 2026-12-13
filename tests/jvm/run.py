@@ -20,6 +20,8 @@ PRODUCTION = ROOT / 'app/src/main/java/com/jhonju/ps3netsrv'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json-jar', type=Path, help='Optional local org.json jar')
+    parser.add_argument('--serve-benchmark', type=Path, help='Serve the real PS3 disc files from this directory')
+    parser.add_argument('--port', type=int, default=38008, help='Listening port for --serve-benchmark')
     args = parser.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
     classes = BUILD / 'classes'
@@ -58,11 +60,15 @@ def main():
     argfile = BUILD / 'javac.args'
     argfile.write_text('\n'.join('"' + s.replace('\\', '/') + '"' for s in compile_args), encoding='utf-8')
     subprocess.run([javac, '@' + str(argfile)], check=True)
+    java_command = [java, '-Xmx512m', '-cp', str(classes) + os.pathsep + str(json_jar)]
+    if args.serve_benchmark:
+        subprocess.run(java_command + ['ServeBenchmark', str(args.serve_benchmark.resolve()), str(args.port)], check=True)
+        return
     for test in ['ProtocolRegressionTest', 'FileRegressionTest', 'ModernizationRegressionTest',
-                 'StateRegressionTest', 'ChdRegressionTest',
+                 'StateRegressionTest', 'ChdRegressionTest', 'BenchmarkRegressionTest',
+                 'com.jhonju.ps3netsrv.server.benchmark.BenchmarkMonitorRegressionTest',
                  'com.jhonju.ps3netsrv.server.io.chd.ChdCodecRegressionTest']:
-        subprocess.run([java, '-Xmx512m', '-cp', str(classes) + os.pathsep + str(json_jar),
-                        test, str(BUILD)], check=True)
+        subprocess.run(java_command + [test, str(BUILD)], check=True)
 
 
 if __name__ == '__main__':

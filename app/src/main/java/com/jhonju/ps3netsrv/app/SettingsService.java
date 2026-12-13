@@ -36,6 +36,8 @@ public class SettingsService {
       .getSharedPreferences("MAX_CONNECTIONS", 0);
   private static final SharedPreferences spReadOnly = PS3NetSrvApp.getAppContext().getSharedPreferences("READ_ONLY", 0);
   private static final SharedPreferences spLog = PS3NetSrvApp.getAppContext().getSharedPreferences("LOG", 0);
+  private static final SharedPreferences spBenchmark =
+      PS3NetSrvApp.getAppContext().getSharedPreferences("NETWORK_BENCHMARK", 0);
 
   private static Integer cachedPort = null;
   private static Set<String> cachedIps = null;
@@ -128,6 +130,14 @@ public class SettingsService {
     SharedPreferences.Editor editor = spReadOnly.edit();
     editor.putBoolean(settings, readOnly);
     editor.apply();
+  }
+
+  public static boolean isBenchmarkEnabled() {
+    return spBenchmark.getBoolean(settings, false);
+  }
+
+  public static void setBenchmarkEnabled(boolean enabled) {
+    spBenchmark.edit().putBoolean(settings, enabled).apply();
   }
 
   private static String getDefaultFolder() {

@@ -1,6 +1,8 @@
 package com.jhonju.ps3netsrv.server;
 
 import com.jhonju.ps3netsrv.R;
+import com.jhonju.ps3netsrv.server.benchmark.BenchmarkDisc;
+import com.jhonju.ps3netsrv.server.benchmark.BenchmarkMonitor;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.io.IFile;
@@ -42,6 +44,7 @@ import static com.jhonju.ps3netsrv.app.PS3NetSrvApp.getAppContext;
 public class Context implements Closeable {
   static final int REQUEST_TIMEOUT_MS = 30_000;
   private static final int MAX_DIRECTORY_ENTRY_NAME_BYTES = 255;
+  private static final int BENCHMARK_WRITE_BYTES = 256 * 1024;
   private Socket socket;
   private final ContentResolver contentResolver;
   private final android.content.Context androidContext;
@@ -51,6 +54,8 @@ public class Context implements Closeable {
 
   private final List<String> rootDirectories;
   private Set<IFile> file;
+  private BenchmarkDisc benchmarkDisc;
+  private BenchmarkMonitor.Session benchmarkSession;
   private Set<IFile> directories;
   private Iterator<IFile> directoryIterator = Collections.<IFile>emptyList().iterator();
   private Iterator<IFile> directoryEntries = Collections.<IFile>emptyList().iterator();
@@ -232,6 +237,13 @@ public class Context implements Closeable {
    * @param files Set of IFile objects
    */
   public void setFile(Set<IFile> files) {
+    IFile selected = files == null || files.isEmpty() ? null : files.iterator().next();
+    if (selected != benchmarkDisc) {
+      if (benchmarkSession != null) BenchmarkMonitor.getInstance().close(benchmarkSession);
+      benchmarkDisc = selected instanceof BenchmarkDisc ? (BenchmarkDisc) selected : null;
+      benchmarkSession = benchmarkDisc == null ? null
+          : BenchmarkMonitor.getInstance().open(socket.getInetAddress().getHostAddress());
+    }
     if (file != null) {
       for (IFile previous : file) {
         if (previous != null && (files == null || !files.contains(previous))) {
@@ -240,6 +252,27 @@ public class Context implements Closeable {
       }
     }
     this.file = files;
+  }
+
+  public long startBenchmarkTransfer() {
+    return benchmarkSession == null ? 0 : System.nanoTime();
+  }
+
+  public void writeFilePayload(OutputStream out, byte[] buffer, long position, int length, long started)
+      throws IOException {
+    if (benchmarkSession == null) {
+      out.write(buffer, 0, length);
+      return;
+    }
+    // Sample shorter writes so a single large request cannot hold up the byte counter.
+    for (int offset = 0; offset < length; ) {
+      int count = Math.min(BENCHMARK_WRITE_BYTES, length - offset);
+      out.write(buffer, offset, count);
+      long now = System.nanoTime();
+      benchmarkSession.record(started, now, count, benchmarkDisc.syntheticBytes(position + offset, count));
+      started = now;
+      offset += count;
+    }
   }
 
   public static void closeFile(IFile file) {

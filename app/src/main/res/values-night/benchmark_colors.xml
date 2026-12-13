@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="benchmarkLine">#71B4FF</color>
+    <color name="benchmarkFill">#3571B4FF</color>
+    <color name="benchmarkReference">#FFCB52</color>
+    <color name="benchmarkGrid">#408396B5</color>
+    <color name="benchmarkAxis">#B7C4DA</color>
+</resources>

@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <androidx.appcompat.widget.Toolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/colorToolbarBackground"
+        android:theme="@style/AppTheme.AppBarOverlay" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/BenchmarkCard">
+
+                <LinearLayout style="@style/BenchmarkCardContent">
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/benchmark_enabled"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/benchmark_enable"
+                        android:textAppearance="?attr/textAppearanceSubtitle1" />
+
+                    <TextView
+                        android:id="@+id/benchmark_status"
+                        style="@style/BenchmarkLabel" />
+
+                    <TextView
+                        android:id="@+id/benchmark_disc_path"
+                        style="@style/BenchmarkLabel"
+                        android:layout_marginTop="8dp"
+                        android:textIsSelectable="true" />
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/BenchmarkCard">
+
+                <LinearLayout style="@style/BenchmarkCardContent">
+
+                    <TextView
+                        style="@style/BenchmarkTitle"
+                        android:text="@string/benchmark_connections" />
+
+                    <TextView
+                        android:id="@+id/benchmark_active_count"
+                        style="@style/BenchmarkLabel"
+                        android:layout_marginTop="4dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/benchmark_session"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:minHeight="48dp"
+                        android:textAllCaps="false" />
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/BenchmarkCard">
+
+                <LinearLayout style="@style/BenchmarkCardContent">
+
+                    <TextView
+                        style="@style/BenchmarkTitle"
+                        android:text="@string/benchmark_throughput" />
+
+                    <TextView
+                        android:id="@+id/benchmark_current_mbps"
+                        style="@style/BenchmarkValue"
+                        android:layout_marginTop="12dp"
+                        android:textColor="@color/benchmarkLine"
+                        android:textSize="32sp" />
+
+                    <TextView
+                        android:id="@+id/benchmark_current_megabytes"
+                        style="@style/BenchmarkLabel" />
+
+                    <com.jhonju.ps3netsrv.app.components.BenchmarkGraphView
+                        android:id="@+id/benchmark_graph"
+                        android:layout_width="match_parent"
+                        android:layout_height="168dp"
+                        android:layout_marginTop="12dp"
+                        android:importantForAccessibility="no"
+                        tools:targetApi="jelly_bean" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/BenchmarkLabel"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="@string/benchmark_recent_samples" />
+                        <TextView
+                            style="@style/BenchmarkLabel"
+                            android:layout_width="wrap_content"
+                            android:text="@string/benchmark_reference"
+                            android:textColor="@color/benchmarkReference" />
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_average" />
+                            <TextView
+                                android:id="@+id/benchmark_average"
+                                style="@style/BenchmarkValue" />
+                            <TextView
+                                android:id="@+id/benchmark_average_megabytes"
+                                style="@style/BenchmarkLabel" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_minimum" />
+                            <TextView
+                                android:id="@+id/benchmark_minimum"
+                                style="@style/BenchmarkValue" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_maximum" />
+                            <TextView
+                                android:id="@+id/benchmark_maximum"
+                                style="@style/BenchmarkValue" />
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_test_data" />
+                            <TextView
+                                android:id="@+id/benchmark_test_data"
+                                style="@style/BenchmarkValue" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_mount_data" />
+                            <TextView
+                                android:id="@+id/benchmark_mount_data"
+                                style="@style/BenchmarkValue" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/BenchmarkMetric">
+                            <TextView
+                                style="@style/BenchmarkLabel"
+                                android:text="@string/benchmark_elapsed" />
+                            <TextView
+                                android:id="@+id/benchmark_elapsed"
+                                style="@style/BenchmarkValue" />
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/BenchmarkCard">
+
+                <LinearLayout style="@style/BenchmarkCardContent">
+
+                    <TextView
+                        style="@style/BenchmarkTitle"
+                        android:text="@string/benchmark_comparison" />
+
+                    <TextView
+                        android:id="@+id/benchmark_comparison_delta"
+                        style="@style/BenchmarkValue"
+                        android:layout_marginTop="8dp"
+                        android:textSize="22sp" />
+
+                    <TextView
+                        android:id="@+id/benchmark_comparison_equivalent"
+                        style="@style/BenchmarkLabel" />
+
+                    <TextView
+                        style="@style/BenchmarkLabel"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/benchmark_comparison_note" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/benchmark_share"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/benchmark_share"
+                        android:textAllCaps="false" />
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

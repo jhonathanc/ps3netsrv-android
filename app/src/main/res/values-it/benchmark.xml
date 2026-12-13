@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benchmark_title">Benchmark di rete</string>
+    <string name="benchmark_enable">Pubblica la ISO del benchmark</string>
+    <string name="benchmark_unavailable">Le risorse del disco di benchmark non sono disponibili in questa versione.</string>
+    <string name="benchmark_hidden">La ISO del benchmark è nascosta.</string>
+    <string name="benchmark_hidden_active">La ISO è nascosta per i nuovi montaggi.</string>
+    <string name="benchmark_start_server">Avvia il server per pubblicare la ISO.</string>
+    <string name="benchmark_ready">Aggiorna la lista di giochi NETISO sulla PS3 per montare questa ISO.</string>
+    <string name="benchmark_connections">Connessioni NETISO</string>
+    <string name="benchmark_no_mounts">Nessuna connessione di benchmark</string>
+    <string name="benchmark_latest_mount">Selezione automatica</string>
+    <string name="benchmark_mount_history">Montaggi NETISO recenti</string>
+    <string name="benchmark_mount_open">%1$s · Montaggio %2$d · Aperto</string>
+    <string name="benchmark_mount_closed">%1$s · Montaggio %2$d · Chiuso</string>
+    <string name="benchmark_throughput">Dati inviati tramite socket NETISO</string>
+    <string name="benchmark_average">Media</string>
+    <string name="benchmark_minimum">Minima</string>
+    <string name="benchmark_maximum">Massima</string>
+    <string name="benchmark_test_data">Dati di prova</string>
+    <string name="benchmark_mount_data">Struttura del disco</string>
+    <string name="benchmark_elapsed">Tempo</string>
+    <string name="benchmark_comparison">Confronto con Blu-ray</string>
+    <string name="benchmark_reference">Blu-ray 2× · 72 Mbps</string>
+    <string name="benchmark_difference">%1$s rispetto al Blu-ray 2×</string>
+    <string name="benchmark_equivalent">Equivalente a Blu-ray %1$.2f×</string>
+    <string name="benchmark_comparison_note">Le velocità si basano sui byte sintetici accettati dal socket del server. La PS3 misura le letture dei file. Blu-ray 2× indica la velocità sequenziale nominale di 9 MB/s.</string>
+    <string name="benchmark_share">Condividi come testo</string>
+    <string name="error_benchmark_assets">Le risorse del disco di benchmark sono mancanti o illeggibili.</string>
+    <string name="benchmark_sending">Invio dei dati di prova in corso.</string>
+    <string name="benchmark_mounted">Un client NETISO ha aperto la ISO del benchmark.</string>
+    <string name="benchmark_recent_samples">Campioni recenti</string>
+    <plurals name="benchmark_active_count">
+        <item quantity="one">%d connessione di benchmark aperta</item>
+        <item quantity="many">%d connessioni di benchmark aperte</item>
+        <item quantity="other">%d connessioni di benchmark aperte</item>
+    </plurals>
+</resources>

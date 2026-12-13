@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benchmark_title">Network Benchmark</string>
+    <string name="benchmark_enable">Publish benchmark ISO</string>
+    <string name="benchmark_unavailable">Benchmark disc resources are unavailable in this build.</string>
+    <string name="benchmark_hidden">Benchmark ISO is hidden.</string>
+    <string name="benchmark_hidden_active">The ISO is hidden from new mounts.</string>
+    <string name="benchmark_start_server">Start the server to publish the ISO.</string>
+    <string name="benchmark_ready">Refresh the NETISO game list on the PS3 to mount this ISO.</string>
+    <string name="benchmark_connections">NETISO connections</string>
+    <string name="benchmark_no_mounts">No benchmark connections yet</string>
+    <string name="benchmark_latest_mount">Automatic selection</string>
+    <string name="benchmark_mount_history">Recent NETISO mounts</string>
+    <string name="benchmark_mount_open">%1$s · Mount %2$d · Open</string>
+    <string name="benchmark_mount_closed">%1$s · Mount %2$d · Closed</string>
+    <string name="benchmark_throughput">NETISO socket writes</string>
+    <string name="benchmark_average">Average</string>
+    <string name="benchmark_minimum">Minimum</string>
+    <string name="benchmark_maximum">Maximum</string>
+    <string name="benchmark_test_data">Test data</string>
+    <string name="benchmark_mount_data">Disc structure</string>
+    <string name="benchmark_elapsed">Elapsed</string>
+    <string name="benchmark_comparison">Blu-ray comparison</string>
+    <string name="benchmark_reference">Blu-ray 2× · 72 Mbps</string>
+    <string name="benchmark_difference">%1$s vs. Blu-ray 2×</string>
+    <string name="benchmark_equivalent">Equivalent to Blu-ray %1$.2f×</string>
+    <string name="benchmark_comparison_note">Rates use synthetic bytes accepted by the server socket. The PS3 measures file reads. Blu-ray 2× is the nominal sequential rate of 9 MB/s.</string>
+    <string name="benchmark_share">Share as text</string>
+    <string name="error_benchmark_assets">The benchmark disc resources are missing or unreadable.</string>
+    <string name="benchmark_sending">Sending benchmark test data.</string>
+    <string name="benchmark_mounted">A NETISO client has opened the benchmark ISO.</string>
+    <string name="benchmark_recent_samples">Recent samples</string>
+    <plurals name="benchmark_active_count">
+        <item quantity="one">%d open benchmark connection</item>
+        <item quantity="other">%d open benchmark connections</item>
+    </plurals>
+    <string name="benchmark_no_measurement" translatable="false">—</string>
+    <string name="benchmark_mbps" translatable="false">%1$.2f Mbps</string>
+    <string name="benchmark_megabytes_second" translatable="false">%1$.2f MB/s</string>
+    <string name="benchmark_gigabytes" translatable="false">%1$.2f GB</string>
+    <string name="benchmark_megabytes" translatable="false">%1$.2f MB</string>
+    <string name="benchmark_kilobytes" translatable="false">%1$.2f kB</string>
+    <string name="benchmark_bytes" translatable="false">%1$,d B</string>
+    <string name="benchmark_time" translatable="false">%1$02d:%2$02d:%3$02d</string>
+</resources>

@@ -99,3 +99,45 @@ def generateGitProperties = tasks.register('generateGitProperties') {
 }
 
 tasks.named('preBuild').configure { dependsOn(generateGitProperties) }
+
+def benchmarkDisc = rootProject.file(providers.gradleProperty('ps3BenchmarkDiscDir')
+        .getOrElse('ps3-benchmark/bundle'))
+def benchmarkDiscFiles = [
+        'PS3_DISC.SFB', 'PS3_GAME/PARAM.SFO', 'PS3_GAME/ICON0.PNG', 'PS3_GAME/USRDIR/EBOOT.BIN'
+]
+def benchmarkFontLicenses = rootProject.file('ps3-benchmark/bundle/LICENSES')
+def benchmarkFontLicenseFiles = ['DEJAVU.TXT', 'NOTOCJK.TXT']
+def benchmarkAssets = layout.buildDirectory.dir('generated/benchmark-assets')
+android.sourceSets.main.assets.srcDir(benchmarkAssets)
+
+def stageBenchmarkDisc = tasks.register('stageBenchmarkDisc') {
+    inputs.files(benchmarkDiscFiles.collect { new File(benchmarkDisc, it) })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(benchmarkFontLicenseFiles.collect { new File(benchmarkFontLicenses, it) })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(benchmarkAssets)
+    doLast {
+        benchmarkDiscFiles.each { path ->
+            def asset = new File(benchmarkDisc, path)
+            if (!asset.isFile() || asset.length() == 0) {
+                throw new GradleException("Missing benchmark disc asset ${asset}. Run make disc in ps3-benchmark or restore the bundled payload.")
+            }
+        }
+        benchmarkFontLicenseFiles.each { name ->
+            def notice = new File(benchmarkFontLicenses, name)
+            if (!notice.isFile() || notice.length() == 0) {
+                throw new GradleException("Missing font license ${notice}")
+            }
+        }
+        project.sync {
+            from(benchmarkDisc) { include(benchmarkDiscFiles) }
+            from(benchmarkFontLicenses) {
+                include(benchmarkFontLicenseFiles)
+                into('LICENSES')
+            }
+            into(benchmarkAssets.map { it.dir('benchmark') })
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn(stageBenchmarkDisc) }

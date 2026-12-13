@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benchmark_title">ネットワークベンチマーク</string>
+    <string name="benchmark_enable">ベンチマークISO公開</string>
+    <string name="benchmark_unavailable">くぬバージョンうぅてぃベンチマークディスクぬリソース使ーらりやびらん。</string>
+    <string name="benchmark_hidden">ベンチマークISOー非公開やいびーん。</string>
+    <string name="benchmark_hidden_active">新さるマウントんかいISOー表示さりやびらん。</string>
+    <string name="benchmark_start_server">ISO公開するたみにサーバー起動しみそーり。</string>
+    <string name="benchmark_ready">くぬISOマウントすんがー、PS3ぬNETISOゲーム一覧更新しみそーり。</string>
+    <string name="benchmark_connections">NETISO接続</string>
+    <string name="benchmark_no_mounts">なーだベンチマーク接続ぬあいびらん</string>
+    <string name="benchmark_latest_mount">自動選択</string>
+    <string name="benchmark_mount_history">近頃ぬNETISOマウント</string>
+    <string name="benchmark_mount_open">%1$s · マウント %2$d · 接続中</string>
+    <string name="benchmark_mount_closed">%1$s · マウント %2$d · 終了</string>
+    <string name="benchmark_throughput">NETISOソケット送信</string>
+    <string name="benchmark_average">平均</string>
+    <string name="benchmark_minimum">最小</string>
+    <string name="benchmark_maximum">最大</string>
+    <string name="benchmark_test_data">テストデータ</string>
+    <string name="benchmark_mount_data">ディスク構造</string>
+    <string name="benchmark_elapsed">時間</string>
+    <string name="benchmark_comparison">Blu-rayとぅぬ比較</string>
+    <string name="benchmark_reference">Blu-ray 2× · 72 Mbps</string>
+    <string name="benchmark_difference">Blu-ray 2×比 %1$s</string>
+    <string name="benchmark_equivalent">Blu-ray %1$.2f×相当</string>
+    <string name="benchmark_comparison_note">速度ーサーバーぬソケットが受き取たる合成データぬバイト数から計算さびーん。PS3やファイルぬ読み取り測定さびーん。Blu-ray 2×ぬ公称連続読み取り速度ー9 MB/sやいびーん。</string>
+    <string name="benchmark_share">テキストっし共有</string>
+    <string name="error_benchmark_assets">ベンチマークディスクぬリソースぬねーらん、またー読み取らりやびらん。</string>
+    <string name="benchmark_sending">テストデータ送信中やいびーん。</string>
+    <string name="benchmark_mounted">NETISOクライアントがベンチマークISO開かびたん。</string>
+    <string name="benchmark_recent_samples">近頃ぬサンプル</string>
+    <plurals name="benchmark_active_count">
+        <item quantity="other">ベンチマーク接続中 %d 件</item>
+    </plurals>
+</resources>

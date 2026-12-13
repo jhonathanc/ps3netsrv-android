@@ -1,6 +1,7 @@
 package com.jhonju.ps3netsrv.server.commands;
 
 import com.jhonju.ps3netsrv.server.Context;
+import com.jhonju.ps3netsrv.server.benchmark.BenchmarkDisc;
 import com.jhonju.ps3netsrv.server.charset.StandardCharsets;
 import com.jhonju.ps3netsrv.server.enums.CDSectorSize;
 import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
@@ -129,6 +130,10 @@ public class OpenFileCommand extends FileCommand {
   }
 
   private void determineCdSectorSize(IFile file) throws IOException {
+    if (file instanceof BenchmarkDisc) {
+      ctx.setCdSectorSize(CDSectorSize.CD_SECTOR_2048, 0);
+      return;
+    }
     if (file instanceof ChdFile) {
       ChdFile chd = (ChdFile) file;
       ctx.setCdSectorSize(chd.getSectorSize(), chd.getDataOffset());

@@ -41,6 +41,7 @@ public class ReadCD2048Command extends AbstractCommand {
     long firstSector = startSector & 0xffffffffL;
     final int dataSize = BinaryUtils.SECTOR_SIZE;
     byte[] buffer = ctx.getOutputBuffer();
+    long started = ctx.startBenchmarkTransfer();
     for (int sector = 0; sector < sectorCount; sector++) {
       long sectorNumber = firstSector + sector;
       int dataOffset = file instanceof ChdFile ? ((ChdFile) file).getDataOffset(sectorNumber) : ctx.getCdDataOffset();
@@ -56,7 +57,7 @@ public class ReadCD2048Command extends AbstractCommand {
       }
     }
     OutputStream os = ctx.getOutputStream();
-    os.write(buffer, 0, sectorCount * dataSize);
+    ctx.writeFilePayload(os, buffer, firstSector * sectorSize, sectorCount * dataSize, started);
     os.flush();
   }
 }

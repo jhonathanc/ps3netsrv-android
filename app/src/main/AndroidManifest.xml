@@ -27,6 +27,11 @@
             android:label="@string/title_activity_settings"
             android:theme="@style/AppTheme.NoActionBar" />
         <activity
+            android:name=".app.BenchmarkActivity"
+            android:exported="false"
+            android:label="@string/benchmark_title"
+            android:theme="@style/AppTheme.NoActionBar" />
+        <activity
             android:exported="true"
             android:name=".app.MainActivity"
             android:theme="@style/AppTheme.NoActionBar">

@@ -7,7 +7,11 @@ import java.util.*;
 import com.jhonju.ps3netsrv.server.Context;
 import com.jhonju.ps3netsrv.server.commands.*;
 import com.jhonju.ps3netsrv.server.io.*;
+import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
 import androidx.documentfile.provider.DocumentFile;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 public class FileRegressionTest extends TestSupport {
   private static final int ISO_SECTOR = 2048;
@@ -348,6 +352,64 @@ public class FileRegressionTest extends TestSupport {
     }
   }
 
+  static void encryptedIsoReads(Path base, boolean threeK3y) throws Exception {
+    String format = threeK3y ? "3k3y" : "Redump";
+    Path ps3iso = directory(base, "PS3ISO");
+    Path image = ps3iso.resolve(format + ".iso");
+    int firstEncryptedSector = 256;
+    int firstTrailingClearSector = firstEncryptedSector + 128;
+    byte[] key = new byte[16];
+    byte[] plain = new byte[(firstTrailingClearSector + 1) * ISO_SECTOR];
+    Random random = new Random(31);
+    random.nextBytes(key);
+    random.nextBytes(plain);
+    ByteBuffer.wrap(plain).putInt(0, 2).putInt(12, firstEncryptedSector - 1)
+        .putInt(16, firstTrailingClearSector).putInt(20, firstTrailingClearSector);
+    Cipher cipher = Cipher.getInstance("AES/CBC/NoPadding");
+    if (threeK3y) {
+      System.arraycopy(BinaryUtils._3K3Y_ENCRYPTED_WATERMARK, 0, plain, BinaryUtils._3K3Y_WATERMARK_OFFSET, 16);
+      System.arraycopy(key, 0, plain, BinaryUtils._3K3Y_KEY_OFFSET, 16);
+      cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(BinaryUtils._3K3Y_D1_KEY, "AES"),
+          new IvParameterSpec(BinaryUtils._3K3Y_D1_IV));
+      key = cipher.doFinal(key);
+    } else {
+      Files.write(ps3iso.resolve(format + ".dkey"), key);
+    }
+
+    SecretKeySpec discKey = new SecretKeySpec(key, "AES");
+    byte[] disc = plain.clone();
+    byte[] iv = new byte[16];
+    ByteBuffer ivBytes = ByteBuffer.wrap(iv);
+    for (int sector = firstEncryptedSector; sector < firstTrailingClearSector; ++sector) {
+      ivBytes.putInt(12, sector);
+      cipher.init(Cipher.ENCRYPT_MODE, discKey, new IvParameterSpec(iv));
+      int offset = sector * ISO_SECTOR;
+      cipher.doFinal(plain, offset, ISO_SECTOR, disc, offset);
+    }
+    Files.write(image, disc);
+
+    int firstEncryptedByte = firstEncryptedSector * ISO_SECTOR;
+    int firstTrailingClearByte = firstTrailingClearSector * ISO_SECTOR;
+    for (boolean saf : new boolean[]{false, true}) {
+      String storage = format + " (SAF=" + saf + ")";
+      IFile encrypted = saf ? document(image) : new FileCustom(image.toFile());
+      check(Arrays.equals(critical(encrypted, firstTrailingClearByte - firstEncryptedByte, firstEncryptedByte),
+          Arrays.copyOfRange(plain, firstEncryptedByte, firstTrailingClearByte)), "aligned 256 KiB read " + storage);
+
+      try (IFile file = saf ? document(image) : new FileCustom(image.toFile())) {
+        int[] positions = {firstTrailingClearByte - 31, firstEncryptedByte - 13, firstEncryptedByte + ISO_SECTOR + 2};
+        byte[] output = new byte[91];
+        for (int position : positions) {
+          Arrays.fill(output, (byte) 0x7F);
+          check(file.read(output, 7, 73, position) == 73
+                  && Arrays.equals(Arrays.copyOfRange(output, 7, 80), Arrays.copyOfRange(plain, position, position + 73))
+                  && output[6] == 0x7F && output[80] == 0x7F,
+              "unaligned read into destination offset " + storage + " at " + position);
+        }
+      }
+    }
+  }
+
   static void safLookupListsEachDirectoryOnce(Path base) throws Exception {
     Path root = directory(base, "saf-path-lookup");
     Path child = directory(root, "Games");
@@ -451,30 +513,8 @@ public class FileRegressionTest extends TestSupport {
         check(android.os.ParcelFileDescriptor.openCount==0,"virtual ISO closes payload handles");
       }
     }
-    Path ps3iso=directory(base,"PS3ISO");byte[] key=new byte[16],plain=new byte[2048],iv=new byte[16],disc=new byte[8192];
-    for(int i=0;i<key.length;i++)key[i]=(byte)(i+1);for(int i=0;i<plain.length;i++)plain[i]=(byte)(i%127);iv[15]=2;
-    ByteBuffer.wrap(disc).putInt(0,2).putInt(12,1).putInt(16,3).putInt(20,3);
-    javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/CBC/NoPadding");
-    cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.IvParameterSpec(iv));
-    System.arraycopy(cipher.doFinal(plain),0,disc,4096,2048);
-    Files.write(ps3iso.resolve("encrypted.iso"),disc);Files.write(ps3iso.resolve("encrypted.dkey"),key);
-    for(boolean saf:new boolean[]{false,true}) {
-      IFile encrypted=saf?document(ps3iso.resolve("encrypted.iso")):new FileCustom(ps3iso.resolve("encrypted.iso").toFile());
-      check(Arrays.equals(critical(encrypted,2048,4096),plain),"Redump decryption remains correct (SAF="+saf+")");
-      try (IFile file = saf ? document(ps3iso.resolve("encrypted.iso"))
-                           : new FileCustom(ps3iso.resolve("encrypted.iso").toFile())) {
-        byte[] slice = new byte[73];
-        check(file.read(slice, 4096 + 13) == slice.length
-                && Arrays.equals(slice, Arrays.copyOfRange(plain, 13, 13 + slice.length)),
-            "Redump decryption supports unaligned reads, SAF=" + saf);
-        byte[] decoded = disc.clone();
-        System.arraycopy(plain, 0, decoded, 4096, 2048);
-        byte[] crossing = new byte[2080];
-        check(file.read(crossing, 4080) == crossing.length
-                && Arrays.equals(crossing, Arrays.copyOfRange(decoded, 4080, 4080 + crossing.length)),
-            "Redump decryption crosses clear and encrypted regions correctly, SAF=" + saf);
-      }
-    }
+    encryptedIsoReads(base, false);
+    encryptedIsoReads(base, true);
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     safLookupListsEachDirectoryOnce(base);
     virtualDirectoryMounts(base);

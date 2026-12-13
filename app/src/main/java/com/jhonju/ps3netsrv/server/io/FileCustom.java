@@ -14,8 +14,8 @@ import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.REDKEY_FOLDER_NAME;
 import static com.jhonju.ps3netsrv.server.utils.BinaryUtils.SECTOR_SIZE;
 
 import com.jhonju.ps3netsrv.R;
-import com.jhonju.ps3netsrv.server.enums.EEncryptionType;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
+import com.jhonju.ps3netsrv.server.utils.BinaryUtils.SectorDecryptor;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.File;
@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import javax.crypto.spec.SecretKeySpec;
 
 public class FileCustom implements IFile {
 
@@ -38,12 +37,10 @@ public class FileCustom implements IFile {
   private final Context androidContext;
   private FileCustom openedFile;
   private boolean closed;
-  private final SecretKeySpec decryptionKey;
-  private final EEncryptionType encryptionType;
+  private final SectorDecryptor decryptor;
   private final RandomAccessFile randomAccessFile;
 
   private final PS3RegionInfo[] regionInfos;
-  private final byte[] iv = new byte[16];
 
   // Multipart ISO fields
   private final boolean isMultipart;
@@ -88,7 +85,6 @@ public class FileCustom implements IFile {
       throw new IOException(getAppContext().getString(R.string.error_file_outside_mount));
     }
     byte[] encryptionKey = null;
-    EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
     RandomAccessFile randomAccessFile = null;
     PS3RegionInfo[] regionInfos = null;
     byte[] sec0sec1 = null;
@@ -142,14 +138,9 @@ public class FileCustom implements IFile {
 
           // First try to get Redump key from external .dkey file
           encryptionKey = getRedumpKey(file.getParentFile(), file.getAbsolutePath(), file.getName());
-          if (encryptionKey != null) {
-            detectedEncryptionType = EEncryptionType.REDUMP;
-          } else if (BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
+          if (encryptionKey == null && BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
             // If no Redump key, check for 3k3y watermark and extract key if found
             encryptionKey = BinaryUtils.convertD1ToKey(sec0sec1);
-            if (encryptionKey != null) {
-              detectedEncryptionType = EEncryptionType._3K3Y;
-            }
           }
 
           // Parse region info from sec0sec1 if we have encryption
@@ -166,14 +157,8 @@ public class FileCustom implements IFile {
       this.partSize = multiPartSize;
       this.totalSize = multipart ? multiTotalSize : 0;
 
-      if (encryptionKey != null) {
-        this.decryptionKey = new SecretKeySpec(encryptionKey, "AES");
-        this.encryptionType = detectedEncryptionType;
-      } else {
-        this.decryptionKey = null;
-        this.encryptionType = EEncryptionType.NONE;
-      }
-      this.regionInfos = regionInfos != null ? regionInfos : new PS3RegionInfo[0];
+      this.decryptor = encryptionKey == null ? null : new SectorDecryptor(encryptionKey);
+      this.regionInfos = regionInfos;
     } catch (IOException | RuntimeException | Error e) {
       if (multiParts != null) {
         for (RandomAccessFile part : multiParts) {
@@ -337,11 +322,11 @@ public class FileCustom implements IFile {
       return readMultipart(buffer, offset, length, position);
     }
 
-    if (encryptionType == EEncryptionType.NONE) {
+    if (decryptor == null) {
       return readRaw(buffer, offset, length, position);
     }
-    return BinaryUtils.readEncryptedIso(this::readRaw, randomAccessFile.length(), decryptionKey,
-        iv, regionInfos, buffer, offset, length, position);
+    return BinaryUtils.readEncryptedIso(this::readRaw, randomAccessFile.length(), decryptor,
+        regionInfos, buffer, offset, length, position);
   }
 
   private int readRaw(byte[] buffer, int offset, int length, long position) throws IOException {

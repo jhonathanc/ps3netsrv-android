@@ -23,8 +23,8 @@ import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.jhonju.ps3netsrv.R;
-import com.jhonju.ps3netsrv.server.enums.EEncryptionType;
 import com.jhonju.ps3netsrv.server.utils.BinaryUtils;
+import com.jhonju.ps3netsrv.server.utils.BinaryUtils.SectorDecryptor;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.FileInputStream;
@@ -42,19 +42,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import javax.crypto.spec.SecretKeySpec;
-
 public class DocumentFileCustom implements IFile {
 
   public final DocumentFile documentFile;
-  private SecretKeySpec decryptionKey;
-  private EEncryptionType encryptionType;
+  private SectorDecryptor decryptor;
   private final ContentResolver contentResolver;
   private ParcelFileDescriptor pfd;
   private FileInputStream fis;
   private FileChannel fileChannel;
   private PS3RegionInfo[] regionInfos;
-  private final byte[] iv = new byte[16];
 
   private String cachedName;
   private final Long cachedSize;
@@ -117,7 +113,6 @@ public class DocumentFileCustom implements IFile {
       return;
 
     byte[] encryptionKey = null;
-    EEncryptionType detectedEncryptionType = EEncryptionType.NONE;
     PS3RegionInfo[] regions = null;
     byte[] sec0sec1 = null;
 
@@ -156,14 +151,9 @@ public class DocumentFileCustom implements IFile {
 
           // First try to get Redump key from external .dkey file
           encryptionKey = isInPS3ISOFolder ? getRedumpKey(parent, fileName) : null;
-          if (encryptionKey != null) {
-            detectedEncryptionType = EEncryptionType.REDUMP;
-          } else if (BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
+          if (encryptionKey == null && BinaryUtils.has3K3YEncryptedWatermark(sec0sec1)) {
             // If no Redump key, check for 3k3y watermark and extract key if found
             encryptionKey = BinaryUtils.convertD1ToKey(sec0sec1);
-            if (encryptionKey != null) {
-              detectedEncryptionType = EEncryptionType._3K3Y;
-            }
           }
 
           // Parse region info from sec0sec1 if we have encryption
@@ -173,14 +163,8 @@ public class DocumentFileCustom implements IFile {
         }
       }
 
-      if (encryptionKey != null) {
-        this.decryptionKey = new SecretKeySpec(encryptionKey, "AES");
-        this.encryptionType = detectedEncryptionType;
-      } else {
-        this.decryptionKey = null;
-        this.encryptionType = EEncryptionType.NONE;
-      }
-      this.regionInfos = regions != null ? regions : new PS3RegionInfo[0];
+      this.decryptor = encryptionKey == null ? null : new SectorDecryptor(encryptionKey);
+      this.regionInfos = regions;
       this.isInitialized = true;
     } catch (IOException | RuntimeException | Error e) {
       close();
@@ -470,11 +454,11 @@ public class DocumentFileCustom implements IFile {
     }
 
     if (fileChannel == null) throw new IOException(androidContext.getString(R.string.error_not_regular_document));
-    if (encryptionType == EEncryptionType.NONE) {
+    if (decryptor == null) {
       return readRaw(buffer, offset, length, position);
     }
-    return BinaryUtils.readEncryptedIso(this::readRaw, fileChannel.size(), decryptionKey,
-        iv, regionInfos, buffer, offset, length, position);
+    return BinaryUtils.readEncryptedIso(this::readRaw, fileChannel.size(), decryptor,
+        regionInfos, buffer, offset, length, position);
   }
 
   private int readRaw(byte[] buffer, int offset, int length, long position) throws IOException {

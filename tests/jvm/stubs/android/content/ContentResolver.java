@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor;
 import java.io.*;
 public class ContentResolver {
   public int queryCount;
+  public boolean omitQuerySizes;
   public static File file(Uri uri) {
     String name=uri.toString(); return new File(name.startsWith("content:") ? name.substring(8) : name);
   }
@@ -24,7 +25,11 @@ public class ContentResolver {
         if(column==1) return child.getName();
         return child.isDirectory() ? "directory" : "application/octet-stream";
       }
-      public long getLong(int column) { return children[index].length(); }
+      public boolean isNull(int column) { return column == 3 && omitQuerySizes; }
+      public long getLong(int column) {
+        if (isNull(column)) throw new IllegalStateException("Size was not supplied");
+        return children[index].length();
+      }
       public void close() {}
     };
   }

@@ -57,7 +57,7 @@ public class DocumentFileCustom implements IFile {
   private final byte[] iv = new byte[16];
 
   private String cachedName;
-  private Long cachedSize;
+  private final Long cachedSize;
   private Boolean cachedIsDir;
   private boolean isInitialized = false;
   private boolean closed;
@@ -201,7 +201,7 @@ public class DocumentFileCustom implements IFile {
     partChannels[0] = fileChannel;
     partPfds[0] = pfd;
     partStreams[0] = fis;
-    partSize = documentFile.length();
+    partSize = mountedStorageLength();
     partCount = 1;
     totalSize = partSize;
 
@@ -228,16 +228,13 @@ public class DocumentFileCustom implements IFile {
         partPfds[i] = partPfd;
         partStreams[i] = partFis;
         partChannels[i] = partChannel;
-        totalSize += partDoc.storageLength();
+        totalSize += partDoc.mountedStorageLength();
         partCount++;
       } catch (IOException e) {
         FileLogger.logError(androidContext.getString(R.string.error_open_iso_part, partName), e);
         break;
       }
     }
-
-    // Update cached size to reflect total multipart size
-    cachedSize = totalSize;
   }
 
   private byte[] getRedumpKey(DocumentFileCustom parent, String fileName) throws IOException {
@@ -353,8 +350,9 @@ public class DocumentFileCustom implements IFile {
         // A single document preserves the full grant URI. Track its parent explicitly for related files.
         DocumentFile document = DocumentFile.fromSingleUri(androidContext, uri);
         boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+        Long size = cursor.isNull(3) ? null : cursor.getLong(3);
         DocumentFileCustom child = new DocumentFileCustom(document, contentResolver, androidContext, name,
-            cursor.getLong(3), directory, this);
+            size, directory, this);
         byName.putIfAbsent(name, child);
         children.add(child);
       }
@@ -383,21 +381,21 @@ public class DocumentFileCustom implements IFile {
     String name = getName();
     if (!isInitialized && isFile() && name != null
         && name.toLowerCase(Locale.US).endsWith(MULTIPART_ISO_SUFFIX)) {
-      long size = mountedParent == null ? documentFile.length() : cachedSize;
+      long size = mountedStorageLength();
       DocumentFileCustom parent = getParentDocument();
       if (parent != null) {
         String base = name.substring(0, name.length() - 1);
         for (int i = 1; i < MAX_ISO_PARTS; i++) {
           DocumentFileCustom part = parent.findRelatedDocument(base + i);
           if (part == null || !part.isFile()) break;
-          size += part.mountedParent == null ? part.storageLength() : part.cachedSize;
+          size += part.mountedStorageLength();
         }
       }
       return size;
     }
-    if (cachedSize != null)
+    if (cachedSize != null && (mountedParent == null || cachedSize >= 0))
       return cachedSize;
-    return documentFile.length();
+    return storageLength();
   }
 
   @Override
@@ -416,6 +414,11 @@ public class DocumentFileCustom implements IFile {
   @Override
   public long storageLength() {
     return documentFile.length();
+  }
+
+  private long mountedStorageLength() {
+    // The mount snapshot stores the physical length, even for the first part of a split ISO.
+    return mountedParent != null && cachedSize != null && cachedSize >= 0 ? cachedSize : storageLength();
   }
 
   @Override
@@ -452,7 +455,7 @@ public class DocumentFileCustom implements IFile {
 
   @Override
   public IFile openReadHandle() {
-    return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), storageLength(),
+    return new DocumentFileCustom(documentFile, contentResolver, androidContext, getName(), mountedStorageLength(),
         isDirectory(), mountedParent);
   }
 

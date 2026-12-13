@@ -276,10 +276,12 @@ public class FileRegressionTest extends TestSupport {
         }
       }
       check(iso.read(one, firstOffset) == 1 && one[0] == 0, "evicted virtual ISO files can be reopened");
+      check(DocumentFile.lengthCalls == lengthCalls, "virtual ISO reuses SAF file lengths on cache misses");
       byte[] joined = new byte[3];
       long joinedOffset = (Long) field(entries.get(24), "startOffset");
       check(iso.read(joined, joinedOffset) == 3 && Arrays.equals(joined, new byte[]{41, 42, 43}),
           "virtual ISO assembles split files in nested SAF directories");
+      check(DocumentFile.lengthCalls == lengthCalls, "virtual ISO reuses SAF file lengths for .666xx parts");
       long splitOffset = (Long) field(entries.get(25), "startOffset");
       check(iso.read(joined, splitOffset) == 3 && Arrays.equals(joined, new byte[]{51, 52, 53}),
           "virtual ISO finds the sibling of an ISO part in a nested SAF directory");
@@ -289,6 +291,24 @@ public class FileRegressionTest extends TestSupport {
       android.os.Build.VERSION.SDK_INT = previousSdk;
     }
     check(android.os.ParcelFileDescriptor.openCount == 0, "virtual ISO closes every cached payload handle");
+  }
+
+  static void virtualIsoWithoutSafSize(Path base) throws Exception {
+    Path root = directory(base, "virtual-saf-without-sizes");
+    byte[] payload = {9, 8, 7};
+    Files.write(root.resolve("file.bin"), payload);
+    android.content.Context app = new android.content.Context();
+    android.content.ContentResolver resolver = app.getContentResolver();
+    resolver.omitQuerySizes = true;
+    DocumentFile document = DocumentFile.fromTreeUri(app, android.net.Uri.parse("content:" + root));
+    try (IFile source = new DocumentFileCustom(document, resolver, app);
+         VirtualIsoFile iso = new VirtualIsoFile(source, app, false)) {
+      List<?> entries = (List<?>) field(iso, "allFiles");
+      long offset = (Long) field(entries.get(0), "startOffset");
+      byte[] output = new byte[payload.length];
+      check(iso.read(output, offset) == output.length && Arrays.equals(output, payload),
+          "virtual ISO can read SAF files whose provider omits the size column value");
+    }
   }
 
   static void safLookupListsEachDirectoryOnce(Path base) throws Exception {
@@ -421,6 +441,7 @@ public class FileRegressionTest extends TestSupport {
     check(android.os.ParcelFileDescriptor.openCount==0,"all provider descriptors released");
     safLookupListsEachDirectoryOnce(base);
     virtualDirectoryMounts(base);
+    virtualIsoWithoutSafSize(base);
     longVirtualNames(base);
     virtualIsoReadHandles(base);
   }
